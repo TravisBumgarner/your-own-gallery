@@ -37,6 +37,8 @@ import { TextField } from './TextField.js';
 type Screen =
   | 'firstRun'
   | 'setup'
+  | 'download'
+  | 'download-stopped'
   | 'start'
   | 'import'
   | 'server'
@@ -75,13 +77,26 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
   const prefs = useMemo(loadPrefs, []);
   // --setup forces the wizard. With no config (fresh machine), offer a choice
   // first — set up, or restore a backup — instead of forcing the wizard.
-  const [screen, setScreen] = useState<Screen>(
+  const [requested, setScreen] = useState<Screen>(
     forceSetup ? 'setup' : needsSetup() ? 'firstRun' : 'start',
   );
 
   // The run in progress, or one an earlier session left unfinished. Remembered
   // until it's published, so a failure or a closed laptop can be resumed.
   const [unfinished, setUnfinished] = useState<RunMode | ''>(prefs.unfinished);
+  // Nothing else is offered until the whole gallery is here and verified. A
+  // half-done "start over" is the exception: it has wiped it on purpose.
+  const [galleryReady, setGalleryReady] = useState(
+    prefs.unfinished === 'create',
+  );
+  const screen: Screen =
+    requested === 'start' && !galleryReady
+      ? hasSavedDeployParams()
+        ? 'download'
+        : 'server'
+      : requested;
+  const [downloadError, setDownloadError] = useState('');
+  const downloadSteps = useMemo(() => gallerySteps(), []);
   const [importDir, setImportDir] = useState(prefs.importDir);
   const [importing, setImporting] = useState(false);
   const [importDraft, setImportDraft] = useState('');
@@ -106,7 +121,12 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
     if (!key.escape) return;
     if (screen === 'import' || screen === 'settings') setScreen('start');
     else if (screen === 'create-confirm') setScreen('settings');
-    else if (screen === 'start' || screen === 'firstRun' || screen === 'done')
+    else if (
+      screen === 'start' ||
+      screen === 'firstRun' ||
+      screen === 'download-stopped' ||
+      screen === 'done'
+    )
       exit();
   });
 
@@ -115,7 +135,6 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
   const { pre, post } = useMemo(
     () => ({
       pre: [
-        ...gallerySteps(unfinished || 'process'),
         ...(importing ? [importStep(importDir)] : []),
         storageCheckStep(),
         ...processSteps(unfinished || 'process'),
@@ -128,13 +147,7 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
   const startRun = (mode: RunMode, fromImport = false) => {
     setUnfinished(mode);
     setImporting(fromImport);
-    // The server connection is needed at the end, so get it before starting.
-    if (hasSavedDeployParams()) {
-      setScreen('run-pre');
-    } else {
-      setReturnTo('run-pre');
-      setScreen('server');
-    }
+    setScreen('run-pre');
   };
 
   const startImport = (raw: string) => {
@@ -201,6 +214,46 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
           // no usable config, in which case back to the first-run choice.
           onCancel={() => setScreen(needsSetup() ? 'firstRun' : returnTo)}
         />
+      )}
+
+      {screen === 'download' && (
+        <Runner
+          steps={downloadSteps}
+          onDone={() => {
+            setGalleryReady(true);
+            setScreen('start');
+          }}
+          onStop={() => {
+            setDownloadError('');
+            setScreen('download-stopped');
+          }}
+          onFail={(output) => {
+            setDownloadError(output);
+            setScreen('download-stopped');
+          }}
+        />
+      )}
+
+      {screen === 'download-stopped' && (
+        <Box flexDirection="column">
+          <Text color="yellow">The gallery isn’t fully downloaded yet.</Text>
+          {downloadError ? <Text color="red">{downloadError}</Text> : null}
+          <SelectInput
+            items={[
+              { label: 'Continue the download', value: 'start' },
+              { label: 'Server settings (address, key…)', value: 'server' },
+              { label: 'Quit', value: 'quit' },
+            ]}
+            onSelect={(item) => {
+              if (item.value === 'quit') {
+                exit();
+                return;
+              }
+              setReturnTo('start');
+              setScreen(item.value as Screen);
+            }}
+          />
+        </Box>
       )}
 
       {screen === 'start' && (
@@ -377,7 +430,9 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
         <ServerSettings
           onDone={() => setScreen(returnTo)}
           onBack={() =>
-            setScreen(returnTo === 'settings' ? 'settings' : 'start')
+            returnTo === 'settings'
+              ? setScreen('settings')
+              : setScreen('download-stopped')
           }
         />
       )}

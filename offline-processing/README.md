@@ -29,7 +29,7 @@ up on demand — nothing else needs containers.
 
 One straight line, with everything else under **Settings**:
 
-1. **Download** — everything on your site that isn't on this computer, checked
+1. **Download** — starts at launch, before any question: everything on your site that isn't on this computer, checked
    file by file, so photos already in the gallery are recognized and skipped.
 2. **Import** — point it at your Lightroom export folder; photos move into
    `pending-ingestion/` at the repo root (nesting preserved —

@@ -127,17 +127,11 @@ function ingestStep(mode: RunMode): Step {
   };
 }
 
-/** First of all: the site is reachable and its whole gallery is here, so ingest
- * can tell new photos from ones it already has. "Start over" rebuilds from
- * local originals, so it only needs the site to be reachable. */
-export function gallerySteps(mode: RunMode): Step[] {
-  const check = serverScript('check-site', 'Check your site', [
-    'deploy/pull.sh',
-    '--check',
-  ]);
-  if (mode === 'create') return [check];
+/** Runs at launch, before any question: the site is reachable and its whole
+ * gallery is here, so ingest can tell new photos from ones it already has. */
+export function gallerySteps(): Step[] {
   return [
-    check,
+    serverScript('check-site', 'Check your site', ['deploy/pull.sh', '--check']),
     serverScript('pull', 'Download and verify the gallery', ['deploy/pull.sh']),
   ];
 }

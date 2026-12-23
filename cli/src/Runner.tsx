@@ -22,11 +22,14 @@ export function Runner({
   steps,
   onDone,
   onStop,
+  onFail,
 }: {
   steps: Step[];
   onDone: () => void;
   /** Called after the user presses q to stop the run (returns to the menu). */
   onStop?: () => void;
+  /** Called when a step fails, with its last output. Omit to exit the app. */
+  onFail?: (output: string) => void;
 }) {
   const { exit } = useApp();
   const [statuses, setStatuses] = useState<Status[]>(
@@ -99,6 +102,10 @@ export function Runner({
         } else {
           setStatus(i, 'failed');
           for (let j = i + 1; j < steps.length; j++) setStatus(j, 'skipped');
+          if (onFail) {
+            setTimeout(() => onFail(tail.slice(-6).join('\n')), 50);
+            return;
+          }
           // Surface the failure to the scrollback (persists after the TUI clears).
           console.error(
             `\n─── "${steps[i].id}" failed — last output ───\n${tail.join('\n')}\n`,
@@ -109,7 +116,7 @@ export function Runner({
       }
       setTimeout(() => onDone(), 50);
     })();
-  }, [steps, exit, onDone, onStop]);
+  }, [steps, exit, onDone, onStop, onFail]);
 
   const glyph = (s: Status) =>
     s === 'done'
