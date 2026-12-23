@@ -16,7 +16,7 @@ const SUMMARY_PREFIX = '@@PG_SUMMARY@@';
  * the task via progress.ts). Stops on the first failure.
  *
  * Press q to stop: the current step is killed and the rest skipped. The pipeline
- * is resumable (work is tracked per photo), so re-running Process picks up where
+ * is resumable (work is tracked per photo), so running again picks up where
  * it left off. A failure stops the run and surfaces its output to the scrollback. */
 export function Runner({
   steps,
@@ -44,7 +44,7 @@ export function Runner({
   const [stopped, setStopped] = useState(false);
 
   // Press q to stop: kill the running step; the loop below skips the rest. Safe
-  // because the pipeline is resumable (per-photo), so Process can pick it back up.
+  // because the pipeline is resumable (per-photo), so the next run picks it back up.
   useInput((input) => {
     if (stopping.current) return;
     if (input === 'q' || input === 'Q') {
@@ -167,7 +167,7 @@ export function Runner({
       ))}
       {stopped ? (
         <Text color="yellow">
-          ⏸ Stopping… resume anytime with Process (it picks up where it left off).
+          ⏸ Stopping… run it again to pick up where it left off.
         </Text>
       ) : (
         <Text dimColor>Press q to stop — safe to resume later.</Text>

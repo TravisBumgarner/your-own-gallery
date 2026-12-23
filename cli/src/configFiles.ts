@@ -215,10 +215,11 @@ export function countLightroomExports(dir: string): number {
 }
 
 /** What a Create wipe would destroy, so the confirm can show its blast radius. */
-export function blastRadius(): { photos: number; hasDb: boolean } {
+export function blastRadius(): { photos: number; originals: number } {
   return {
     photos: countImages(path.join(DEST_DIR, 'images')),
-    hasDb: existsSync(INGEST_DB),
+    // Start over can only rebuild from the originals kept on this computer.
+    originals: countImages(STAGING_DIR, 20),
   };
 }
 

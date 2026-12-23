@@ -27,29 +27,26 @@ up on demand — nothing else needs containers.
 
 ## How it runs
 
-The home menu is the pipeline, one stage at a time — run any on its own, or let
-them chain (Add offers to Process next; Process offers to publish at the end):
+One straight line, with everything else under **Settings**:
 
-- **Add photos** — get images into the staging inbox at the repo root,
-  **`pending-ingestion/`** (gitignored, created for you):
-  - *Import a Lightroom export* — point at the export folder; images are moved in
-    for you (nesting preserved — `2023/Italy/beach.jpg` → keywords `2023`, `Italy`).
-  - *Add photos manually* — drop images into `pending-ingestion/` directly (the
-    wizard can open the folder for you).
-- **Process photos** — ingest → tag → faces/dogs → cluster → label → publish.
-  **Resumable and incremental:** run it again anytime to pick up newly-added
-  photos or finish an interrupted run — tags/faces/dogs are tracked per photo, so
-  it only touches what isn't done yet. After processing, originals are moved into
-  a `_already_processed/` archive inside the inbox so they aren't re-scanned.
-- **Serve / publish the gallery**.
+1. **Import** — point it at your Lightroom export folder; photos move into
+   `pending-ingestion/` at the repo root (nesting preserved —
+   `2023/Italy/beach.jpg` → keywords `2023`, `Italy`). Photos dropped into that
+   folder by hand are offered on the next start.
+2. **Check** — your site, the tagging model, and the detection service, before
+   anything slow starts. Downloads the current gallery if this computer lacks it.
+3. **Process** — ingest → tag → faces/dogs → cluster. Tags/faces/dogs are saved
+   per photo, so if it stops, the next start offers to **resume**.
+4. **Name faces** — in the labeling UI.
+5. **Publish** to your site, then **clean up**: originals move into
+   `_already_processed/` inside the inbox so they aren't re-scanned.
 
 Reads JPG, PNG, GIF, BMP, TIFF, WebP — not HEIC or RAW (convert those first).
 
 **Lightroom:** install the preset (`File → Export → Add` →
 `lightroom-export-presets/To Mobile Photo Gallery.lrtemplate`). It writes viewing
 copies named `<name>_exported_for_viewing_locally.jpg` — **do not change that
-suffix**. Export, then **Add photos → Import a Lightroom export** and point at
-the export folder.
+suffix**. Export, then give `./ingest-and-sync` the export folder.
 
 **Start over** (wipe the database and reprocess everything from scratch — your
 photo files are kept) lives under **Settings**.
