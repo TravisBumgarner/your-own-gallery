@@ -25,6 +25,7 @@ KEYOPT=""; [ -n "$SSH_KEY" ] && KEYOPT="-i $SSH_KEY"
 SSH="ssh $KEYOPT -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new"
 LOCAL_OUT="$ROOT/data/out"
 SUMMARY="@@PG_SUMMARY@@"
+STATUS="@@PG_STATUS@@"
 
 if [ "${1:-}" = "--check" ]; then
   if ! $SSH "$REMOTE" true; then
@@ -69,10 +70,39 @@ fi
 # Every photo and thumbnail, at any depth, as "<size> <path>".
 LIST="find images thumbnails -type f -exec stat -f '%z %N' {} + | LC_ALL=C sort"
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$LOCAL_OUT/images" "$LOCAL_OUT/thumbnails"
 
-echo "Listing every photo on the site…"
+# Sums file sizes in the given folders: "<files> <bytes>".
+TOTALS="-type f -exec stat -f '%z' {} + | awk '{ b += \$1 } END { printf \"%d %.0f\", NR, b }'"
+
+# Live progress while a download runs: watch <files> <bytes> <folder>...
+watch() {
+  local files="$1" bytes="$2" start="" began now
+  shift 2
+  began="$(date +%s)"
+  while true; do
+    now="$(cd "$LOCAL_OUT" && eval "find $* $TOTALS" 2>/dev/null || true)"
+    [ -n "$start" ] || start="${now#* }"
+    awk -v now="$now" -v files="$files" -v bytes="$bytes" -v start="$start" \
+      -v secs="$(($(date +%s) - began))" -v tag="$STATUS" 'BEGIN {
+        split(now, n, " ")
+        got = n[2] < bytes ? n[2] : bytes
+        line = sprintf("%d%% · %d / %d files · %.2f / %.2f GB", bytes ? 100 * got / bytes : 100, n[1] < files ? n[1] : files, files, got / 1e9, bytes / 1e9)
+        rate = secs > 5 ? (got - start) / secs : 0
+        if (rate > 0) {
+          left = (bytes - got) / rate
+          line = line sprintf(" · %.1f MB/s · %s left", rate / 1e6, left < 90 ? int(left) "s" : int(left / 60 + 0.5) " min")
+        }
+        print tag, line
+      }'
+    sleep 2
+  done
+}
+WATCHER=""
+stop_watch() { [ -z "$WATCHER" ] || kill "$WATCHER" 2>/dev/null || true; WATCHER=""; }
+trap 'stop_watch; rm -rf "$TMP"' EXIT
+
+echo "$STATUS listing every photo on the site (about 40s)"
 $SSH "$REMOTE" "cd '$REMOTE_DIR/data/out' && $LIST" > "$TMP/server"
 
 # Server files that aren't here. A gallery still being downloaded must match the
@@ -92,15 +122,23 @@ missing() {
 missing > "$TMP/todo"
 COUNT="$(wc -l < "$TMP/todo" | tr -d ' ')"
 if [ "$COUNT" -gt 0 ]; then
-  echo "Downloading $COUNT missing files…"
-  rsync -azv --ignore-times -e "$SSH" --timeout=300 --files-from="$TMP/todo" "$REMOTE:$REMOTE_DIR/data/out/" "$LOCAL_OUT/"
+  watch $(awk '{ b += $1 } END { printf "%d %.0f", NR, b }' "$TMP/server") images thumbnails &
+  WATCHER=$!; disown
+  rsync -az --ignore-times -e "$SSH" --timeout=300 --files-from="$TMP/todo" "$REMOTE:$REMOTE_DIR/data/out/" "$LOCAL_OUT/"
+  stop_watch
 fi
 
 # The database comes last, and only when there isn't a working one here.
 if [ "$LOCAL_GEN" = "none" ]; then
-  echo "Downloading the database…"
-  rsync -azv -e "$SSH" --timeout=300 --exclude images --exclude thumbnails "$REMOTE:$REMOTE_DIR/data/out/" "$LOCAL_OUT/"
+  mkdir -p "$LOCAL_OUT/db"
+  echo "Photos done — downloading the database…"
+  watch $($SSH "$REMOTE" "cd '$REMOTE_DIR/data/out' && find db $TOTALS") db &
+  WATCHER=$!; disown
+  rsync -az -e "$SSH" --timeout=300 --exclude images --exclude thumbnails "$REMOTE:$REMOTE_DIR/data/out/" "$LOCAL_OUT/"
+  stop_watch
 fi
+
+echo "$STATUS verifying every file"
 
 LEFT="$(missing | wc -l | tr -d ' ')"
 if [ "$LEFT" -gt 0 ]; then
