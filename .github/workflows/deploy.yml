@@ -1,0 +1,42 @@
+name: Deploy
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # Never let two deploys overlap; PR builds don't wait on each other.
+    concurrency:
+      group: deploy-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+        working-directory: frontend
+      - run: deploy/build.sh
+
+      - name: Set up SSH
+        if: github.event_name == 'push'
+        env:
+          SSH_KEY: ${{ secrets.NFSN_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.NFSN_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077 && printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519)
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Deploy
+        if: github.event_name == 'push'
+        env:
+          DEPLOY_SSH_HOST: ${{ secrets.NFSN_SSH_HOST }}
+        run: deploy/deploy.sh

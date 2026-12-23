@@ -1,53 +1,51 @@
-# Deploy templates
+# Deploying
 
-One folder per hosting target. `localhost/` and `nearlyfreespeech/` each have a
-`deploy.md`. NearlyFreeSpeech also has runnable scripts, **split by what they
-move** (the CLI runs them for you):
+The site runs on NearlyFreeSpeech as one Node app that serves the web UI, the
+API, and the photos from its own disk.
 
-- `deploy.sh` — the **app** (code): build + push backend/frontend, deps, `.env`.
-  Run rarely, only when the app changes. ("Update the app")
-- `push.sh` — the **data** (photos + DB): rsync `data/out` up and load the
-  serving DB. Run after every Process. ("Publish photos")
-- `pull.sh` — the inverse of `push.sh`: bring the data back **down** (recover on
-  a new/wiped machine).
+- **App (code)** — merge to `main`. GitHub Actions
+  (`.github/workflows/deploy.yml`) runs `build.sh`, then `deploy.sh`.
+- **Photos + DB** — published from your computer: `./ingest-and-sync` →
+  **Serve / publish the gallery** → **Publish photos to your site** (`push.sh`).
+- **Restore a new computer** — `./ingest-and-sync` → **Settings** → **Download
+  the gallery from your server** (`pull.sh`).
 
-## How the gallery deploys
+Both deploys restart the server by touching `restart.txt`: the app exits when it
+changes, and the NFSN daemon relaunches it.
 
-The serving side is one Node/Express app (`backend/`) that, at boot:
+## GitHub secrets
 
-- **pulls the read-only DB** from `STORAGE_URL` (see `backend/src/boot.ts`), and
-- **serves photo media** at `/images` and `/thumbnails` from local disk
-  (`STORAGE_URL=file://…`). The web UI always loads `${backend}/images/<file>`.
+| Secret | Value |
+| --- | --- |
+| `NFSN_SSH_HOST` | `member_site@ssh.nyc1.nearlyfreespeech.net` |
+| `NFSN_SSH_KEY` | Private half of a deploy-only SSH key (public half goes in the NFSN panel → Profile → SSH Keys) |
+| `NFSN_KNOWN_HOSTS` | Output of `ssh-keygen -F ssh.nyc1.nearlyfreespeech.net` |
 
-Both supported targets serve everything from one host's disk — "prod is a clone
-of local."
+## Server setup (once)
 
-## Always start local
+Two files live only on the server, in `/home/protected`; deploys never touch them.
 
-Build + publish on your machine first:
+`run.sh` (`chmod +x`):
 
-```bash
-./ingest-and-sync
+```sh
+#!/bin/sh
+exec "/usr/local/bin/node" "/home/protected/dist/index.js"
 ```
 
-This processes your photos and publishes the slim DB + media (images,
-thumbnails) to `STORAGE_URL` (`file://…/data/out`). Deploying the **app** once
-sets up the host; **Publish photos** then pushes that output up (and re-loads the
-serving DB) after each Process.
+`.env`:
 
-## Backend env
+```ini
+PORT=8084
+NODE_ENV=production
+DATABASE_URL=/home/protected/data/served.sqlite
+STORAGE_URL=file:///home/protected/data/out
+MODEL_CACHE_DIR=/home/protected/data/models/bge-small-en-v1.5
+APP_PASSWORD=…
+SESSION_SECRET=…
+CORS_ORIGIN=https://your-site.nfshost.com
+```
 
-`backend/.env`:
+Then in the NFSN panel:
 
-| Var | Meaning |
-| --- | --- |
-| `PORT` | Port the backend listens on |
-| `NODE_ENV` | `production` |
-| `DATABASE_URL` | Local path the pulled read-only DB lands at (e.g. `./data/served.sqlite`) |
-| `STORAGE_URL` | Where to pull the DB + media from: `file:///abs/path` |
-| `BACKEND_SERVER` | `localhost` or `nearlyfreespeech` (boot-time config validation) |
-| `APP_PASSWORD` | Gallery login password |
-| `SESSION_SECRET` | Any long random string |
-| `CORS_ORIGIN` | Origin the web UI is served from |
-
-Targets: `localhost` · `nearlyfreespeech`
+- **Daemon** — command `/home/protected/run.sh`
+- **Proxy** — protocol `http`, base URI `/`, document root `/`, port `8084`
