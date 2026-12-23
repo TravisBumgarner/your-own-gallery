@@ -23,6 +23,7 @@ import { Setup } from './Setup.js';
 import {
   archiveStep,
   clearStartOverMarker,
+  gallerySteps,
   importStep,
   processSteps,
   publishStep,
@@ -66,8 +67,8 @@ function openUrl(url: string): void {
   }
 }
 
-/** One straight line: import a Lightroom export → check everything → process →
- * name faces → publish → clean up. An unfinished run is offered as "resume".
+/** One straight line: download the gallery → import a Lightroom export → check
+ * everything → process → name faces → publish → clean up. An unfinished run is offered as "resume".
  * Everything else lives under Settings. */
 export function App({ forceSetup = false }: { forceSetup?: boolean }) {
   const { exit } = useApp();
@@ -114,6 +115,7 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
   const { pre, post } = useMemo(
     () => ({
       pre: [
+        ...gallerySteps(unfinished || 'process'),
         ...(importing ? [importStep(importDir)] : []),
         storageCheckStep(),
         ...processSteps(unfinished || 'process'),

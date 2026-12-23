@@ -29,16 +29,17 @@ up on demand — nothing else needs containers.
 
 One straight line, with everything else under **Settings**:
 
-1. **Import** — point it at your Lightroom export folder; photos move into
+1. **Download** — everything on your site that isn't on this computer, checked
+   file by file, so photos already in the gallery are recognized and skipped.
+2. **Import** — point it at your Lightroom export folder; photos move into
    `pending-ingestion/` at the repo root (nesting preserved —
    `2023/Italy/beach.jpg` → keywords `2023`, `Italy`). Photos dropped into that
    folder by hand are offered on the next start.
-2. **Check** — your site, the tagging model, and the detection service, before
-   anything slow starts. Downloads the current gallery if this computer lacks it.
-3. **Process** — ingest → tag → faces/dogs → cluster. Tags/faces/dogs are saved
+3. **Check** — the tagging model and the detection service.
+4. **Process** — ingest → tag → faces/dogs → cluster. Tags/faces/dogs are saved
    per photo, so if it stops, the next start offers to **resume**.
-4. **Name faces** — in the labeling UI.
-5. **Publish** to your site, then **clean up**: originals move into
+5. **Name faces** — in the labeling UI.
+6. **Publish** to your site, then **clean up**: originals move into
    `_already_processed/` inside the inbox so they aren't re-scanned.
 
 Reads JPG, PNG, GIF, BMP, TIFF, WebP — not HEIC or RAW (convert those first).

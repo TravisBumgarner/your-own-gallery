@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { sql } from 'drizzle-orm';
@@ -61,6 +62,7 @@ async function main() {
   console.log(`Found ${imagePaths.length} images\n`);
 
   const records: PhotoRecord[] = [];
+  const db = createDb(path.resolve(databaseUrl));
 
   if (imagePaths.length === 0) {
     console.log(`No images found in staging (${sourceDir}).`);
@@ -74,6 +76,8 @@ async function main() {
     // Process images in parallel batches
     let processed = 0;
     let failed = 0;
+    let skipped = 0;
+    const knownHashes = await loadKnownHashes(db, outputDir);
     const startTime = Date.now();
 
     for (let i = 0; i < imagePaths.length; i += PARALLEL_BATCH_SIZE) {
@@ -93,14 +97,19 @@ async function main() {
             outputDir,
             thumbnailDir,
             fileTransferMode,
+            knownHashes,
           ),
         ),
       );
 
       results.forEach((result, idx) => {
         if (result.status === 'fulfilled') {
-          processed++;
-          records.push(result.value);
+          if (result.value) {
+            processed++;
+            records.push(result.value);
+          } else {
+            skipped++;
+          }
         } else {
           failed++;
           console.error(
@@ -110,34 +119,86 @@ async function main() {
       });
 
       const elapsed = (Date.now() - startTime) / 1000;
-      const rate = processed / elapsed;
+      const rate = (processed + skipped) / elapsed;
       const remaining = imagePaths.length - (i + batch.length);
       const eta = remaining / rate;
       console.log(
-        `  Progress: ${processed} processed, ${failed} failed | ${rate.toFixed(1)} img/sec | ETA: ${Math.ceil(eta)}s`,
+        `  Progress: ${processed} processed, ${skipped} already in gallery, ${failed} failed | ${rate.toFixed(1)} img/sec | ETA: ${Math.ceil(eta)}s`,
       );
       status(
-        `${processed + failed} / ${imagePaths.length} photos · ${rate.toFixed(1)} img/s · ETA ${Math.ceil(eta)}s`,
+        `${processed + skipped + failed} / ${imagePaths.length} photos · ${rate.toFixed(1)} img/s · ETA ${Math.ceil(eta)}s`,
       );
     }
 
     const totalTime = (Date.now() - startTime) / 1000;
     console.log('\nProcessing complete!');
     console.log(`   Processed: ${processed}`);
+    console.log(`   Already in gallery: ${skipped}`);
     console.log(`   Failed: ${failed}`);
     console.log(
       `   Total time: ${Math.ceil(totalTime)}s (${(processed / totalTime).toFixed(1)} images/sec)`,
     );
     summary(
-      `${processed.toLocaleString()} ingested${failed ? ` · ${failed} failed` : ''}`,
+      `${processed.toLocaleString()} new${skipped ? ` · ${skipped.toLocaleString()} already in gallery` : ''}${failed ? ` · ${failed} failed` : ''}`,
     );
   }
 
   await endExiftool();
 
-  const db = createDb(path.resolve(databaseUrl));
   await upsertRecordsToLocalDb(db, records);
   await cleanupStaleLocalRows(db, outputDir);
+}
+
+/** Content hashes of photos already in the gallery, so the same file is never
+ * processed twice. Only counts photos whose image is actually on disk. Older
+ * rows have no hash; those are computed once from the stored image and saved. */
+async function loadKnownHashes(
+  db: ReturnType<typeof createDb>,
+  outputDir: string,
+): Promise<Set<string>> {
+  const onDisk = new Set(await fs.readdir(outputDir));
+  const rows = (
+    await db
+      .select({
+        uuid: photos.uuid,
+        hash: photos.contentHash,
+        file: photos.originalPath,
+      })
+      .from(photos)
+  ).filter((r) => onDisk.has(r.file));
+  const known = new Set(rows.flatMap((r) => (r.hash ? [r.hash] : [])));
+
+  // Only valid while originals are stored untouched — a downscaled copy's hash
+  // says nothing about the file it came from.
+  const unhashed = settings.images.full.maxDimension
+    ? []
+    : rows.filter((r) => !r.hash);
+  if (unhashed.length > 0) {
+    console.log(`Fingerprinting ${unhashed.length} existing photos (once)...`);
+  }
+  for (let i = 0; i < unhashed.length; i += PARALLEL_BATCH_SIZE) {
+    const batch = unhashed.slice(i, i + PARALLEL_BATCH_SIZE);
+    const hashes = await Promise.all(
+      batch.map(async (r) =>
+        createHash('sha256')
+          .update(await fs.readFile(path.join(outputDir, r.file)))
+          .digest('hex'),
+      ),
+    );
+    db.transaction((tx) => {
+      batch.forEach((r, n) => {
+        tx.update(photos)
+          .set({ contentHash: hashes[n] })
+          .where(sql`${photos.uuid} = ${r.uuid}`)
+          .run();
+      });
+    });
+    for (const h of hashes) known.add(h);
+    status(
+      `fingerprinting ${Math.min(i + batch.length, unhashed.length).toLocaleString()} / ${unhashed.length.toLocaleString()} existing photos`,
+    );
+  }
+  return known;
 }
 
 async function upsertRecordsToLocalDb(

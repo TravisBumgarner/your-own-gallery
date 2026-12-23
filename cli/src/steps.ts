@@ -127,22 +127,31 @@ function ingestStep(mode: RunMode): Step {
   };
 }
 
+/** First of all: the site is reachable and its whole gallery is here, so ingest
+ * can tell new photos from ones it already has. "Start over" rebuilds from
+ * local originals, so it only needs the site to be reachable. */
+export function gallerySteps(mode: RunMode): Step[] {
+  const check = serverScript('check-site', 'Check your site', [
+    'deploy/pull.sh',
+    '--check',
+  ]);
+  if (mode === 'create') return [check];
+  return [
+    check,
+    serverScript('pull', 'Download and verify the gallery', ['deploy/pull.sh']),
+  ];
+}
+
 /** The full compute pipeline — always tag + faces + dogs (no per-task picking). */
 export function processSteps(mode: RunMode): Step[] {
   const steps: Step[] = [];
   // Up-front readiness — fail here, before the hours-long work.
-  steps.push(
-    serverScript('check-site', 'Check your site', ['deploy/pull.sh', '--check']),
-  );
   steps.push(preflightModelStep());
   steps.push(visionServerStep());
 
   // Seed the working DB from the published backup if missing (fresh machine that
   // pulled data/out). Skipped on "start over", which recomputes from scratch.
   if (mode !== 'create') {
-    steps.push(
-      serverScript('pull', 'Get the current gallery', ['deploy/pull.sh']),
-    );
     steps.push(task('restore', 'Restore database from backup'));
   }
   steps.push(task('migrate', 'Prepare database')); // idempotent

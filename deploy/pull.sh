@@ -3,7 +3,8 @@ set -euo pipefail
 
 # Get this computer ready to add photos to the live gallery:
 #   pull.sh --check   the server is reachable, has the app, and is writable
-#   pull.sh           download the gallery (data/out) if it isn't here yet
+#   pull.sh           download whatever is missing from the gallery (data/out),
+#                     then verify every photo and thumbnail against the server
 #
 # Processing adds to the existing gallery and publishing replaces the site's
 # database, so the whole gallery (database AND photos) must be here first. An
@@ -54,14 +55,10 @@ const photos = get('SELECT count(*) AS v FROM photos') ?? 0;
 console.log(photos ? (get(\"SELECT value AS v FROM meta WHERE key = 'generation'\") ?? 0) : 'none');
 ")"
 
-if [ "$LOCAL_GEN" != "none" ]; then
-  if [ "$SERVER_GEN" != "none" ] && [ "$SERVER_GEN" -gt "$LOCAL_GEN" ]; then
-    echo "✖ The site has newer work (version $SERVER_GEN) than this computer (version $LOCAL_GEN)."
-    echo "  Rename the data/ folder and run again to download the current gallery."
-    exit 1
-  fi
-  echo "$SUMMARY already on this computer"
-  exit 0
+if [ "$LOCAL_GEN" != "none" ] && [ "$SERVER_GEN" != "none" ] && [ "$SERVER_GEN" -gt "$LOCAL_GEN" ]; then
+  echo "✖ The site has newer work (version $SERVER_GEN) than this computer (version $LOCAL_GEN)."
+  echo "  Rename the data/ folder and run again to download the current gallery."
+  exit 1
 fi
 
 if [ "$SERVER_GEN" = "none" ]; then
@@ -69,7 +66,45 @@ if [ "$SERVER_GEN" = "none" ]; then
   exit 0
 fi
 
-echo "Downloading the gallery from $REMOTE …"
-mkdir -p "$LOCAL_OUT"
-rsync -azPh -e "$SSH" --timeout=300 "$REMOTE:$REMOTE_DIR/data/out/" "$LOCAL_OUT/"
-echo "$SUMMARY downloaded"
+# Every photo and thumbnail, at any depth, as "<size> <path>".
+LIST="find images thumbnails -type f -exec stat -f '%z %N' {} + | LC_ALL=C sort"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$LOCAL_OUT/images" "$LOCAL_OUT/thumbnails"
+
+echo "Listing every photo on the site…"
+$SSH "$REMOTE" "cd '$REMOTE_DIR/data/out' && $LIST" > "$TMP/server"
+
+# Server files that aren't here. A gallery still being downloaded must match the
+# server exactly; a finished one may hold newer versions of its own, so there
+# only the names (and empty files) count.
+missing() {
+  (cd "$LOCAL_OUT" && eval "$LIST") > "$TMP/local"
+  if [ "$LOCAL_GEN" = "none" ]; then
+    LC_ALL=C comm -23 "$TMP/server" "$TMP/local" | cut -d' ' -f2-
+  else
+    cut -d' ' -f2- "$TMP/server" | LC_ALL=C sort > "$TMP/server-names"
+    grep -v '^0 ' "$TMP/local" | cut -d' ' -f2- | LC_ALL=C sort > "$TMP/local-names" || true
+    LC_ALL=C comm -23 "$TMP/server-names" "$TMP/local-names"
+  fi
+}
+
+missing > "$TMP/todo"
+COUNT="$(wc -l < "$TMP/todo" | tr -d ' ')"
+if [ "$COUNT" -gt 0 ]; then
+  echo "Downloading $COUNT missing files…"
+  rsync -azv --ignore-times -e "$SSH" --timeout=300 --files-from="$TMP/todo" "$REMOTE:$REMOTE_DIR/data/out/" "$LOCAL_OUT/"
+fi
+
+# The database comes last, and only when there isn't a working one here.
+if [ "$LOCAL_GEN" = "none" ]; then
+  echo "Downloading the database…"
+  rsync -azv -e "$SSH" --timeout=300 --exclude images --exclude thumbnails "$REMOTE:$REMOTE_DIR/data/out/" "$LOCAL_OUT/"
+fi
+
+LEFT="$(missing | wc -l | tr -d ' ')"
+if [ "$LEFT" -gt 0 ]; then
+  echo "✖ $LEFT files are still missing or incomplete — run again to finish the download."
+  exit 1
+fi
+echo "$SUMMARY all $(wc -l < "$TMP/server" | tr -d ' ') files here ($COUNT downloaded)"

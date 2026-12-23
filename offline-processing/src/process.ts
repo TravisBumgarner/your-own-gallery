@@ -44,13 +44,15 @@ function generateUUID(relativePath: string, dateCaptured: Date | null): string {
     .substring(0, 32);
 }
 
+/** Returns null when the photo is already in the gallery. */
 export async function processImage(
   imagePath: string,
   sourceDir: string,
   outputDir: string,
   thumbnailDir: string,
   fileTransferMode: 'copy' | 'cut',
-): Promise<PhotoRecord> {
+  knownHashes: ReadonlySet<string>,
+): Promise<PhotoRecord | null> {
   const filename = path.basename(imagePath);
 
   // Content hash of the source bytes — the stable anchor for reattaching labels
@@ -58,6 +60,9 @@ export async function processImage(
   const contentHash = createHash('sha256')
     .update(await fs.readFile(imagePath))
     .digest('hex');
+
+  // This exact file is already in the gallery, whatever its name or folder.
+  if (knownHashes.has(contentHash)) return null;
 
   const imageMetadata = await sharp(imagePath).metadata();
   const { width = 0, height = 0, size = 0, format } = imageMetadata;
