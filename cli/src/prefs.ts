@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { RunMode } from './steps.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PREFS = path.join(ROOT, '.orchestrator-prefs.json');
@@ -9,10 +10,13 @@ const PREFS = path.join(ROOT, '.orchestrator-prefs.json');
 export interface Prefs {
   /** Last import-from folder (Add mode). */
   importDir: string;
+  /** The run that was started but hasn't been published yet, if any. */
+  unfinished: RunMode | '';
 }
 
 const DEFAULTS: Prefs = {
   importDir: '',
+  unfinished: '',
 };
 
 export function loadPrefs(): Prefs {

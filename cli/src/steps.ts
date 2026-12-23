@@ -1,5 +1,7 @@
+import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadDeployParams } from './deployParams.js';
 
 export const ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -57,14 +59,35 @@ function visionServerStep(): Step {
   };
 }
 
+/** One of the deploy/ scripts, run against the saved server. */
+function serverScript(id: string, label: string, args: string[]): Step {
+  return {
+    id,
+    label,
+    spec: { cmd: 'bash', args, cwd: ROOT, env: loadDeployParams() },
+  };
+}
+
+/** Send the published gallery to the site and restart it. */
+export function pushStep(): Step {
+  return serverScript('push', 'Upload to your site', ['deploy/push.sh']);
+}
+
+/** Written by clear-local-db once a "start over" has wiped, so resuming one
+ * carries on instead of wiping again. */
+const START_OVER_MARKER = path.join(ROOT, 'data', '.start-over');
+
+export function clearStartOverMarker(): void {
+  rmSync(START_OVER_MARKER, { force: true });
+}
+
 /** The two ways to run the pipeline:
  *   process — ingest whatever's new in staging, then (re)run compute. Resumable:
  *             re-running picks up new photos and finishes anything unfinished.
  *   create  — wipe, then re-ingest the whole library (incl. the archive) + recompute. */
 export type RunMode = 'process' | 'create';
 
-/** Move photos from an import-from folder into the staging inbox (the Add step,
- * run on its own — separate from processing). */
+/** Move photos from an import-from folder into the staging inbox. */
 export function importStep(importDir: string): Step {
   return {
     id: 'import-photos',
@@ -108,17 +131,24 @@ function ingestStep(mode: RunMode): Step {
 export function processSteps(mode: RunMode): Step[] {
   const steps: Step[] = [];
   // Up-front readiness — fail here, before the hours-long work.
+  steps.push(
+    serverScript('check-site', 'Check your site', ['deploy/pull.sh', '--check']),
+  );
   steps.push(preflightModelStep());
   steps.push(visionServerStep());
 
   // Seed the working DB from the published backup if missing (fresh machine that
   // pulled data/out). Skipped on "start over", which recomputes from scratch.
   if (mode !== 'create') {
+    steps.push(
+      serverScript('pull', 'Get the current gallery', ['deploy/pull.sh']),
+    );
     steps.push(task('restore', 'Restore database from backup'));
   }
   steps.push(task('migrate', 'Prepare database')); // idempotent
   steps.push(task('prefetch-embedder', 'Preparing search'));
-  if (mode === 'create') steps.push(task('clear-local-db', 'Wipe local data'));
+  if (mode === 'create' && !existsSync(START_OVER_MARKER))
+    steps.push(task('clear-local-db', 'Wipe local data'));
   // Always ingest: a no-op when staging is empty (dedup by content hash), so it
   // safely picks up new photos and resumes after an interruption.
   steps.push(ingestStep(mode));

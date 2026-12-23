@@ -37,7 +37,7 @@ cd your-own-gallery
 ./ingest-and-sync
 ```
 
-That's it. The first run walks setup (tagging model, gallery password) and saves your answers; re-runs remember them. Then you add photos — import a folder, or drop them in the `pending-ingestion/` staging folder — and it processes and publishes them. The browsable output (read-only DB + images + thumbnails) lands in `data/`.
+That's it. The first run walks setup (tagging model, gallery password) and saves your answers; re-runs remember them. Then point it at a Lightroom export: it checks your setup, processes the photos, lets you name faces, and publishes them to your site. If it stops partway, run it again and choose resume. The browsable output (read-only DB + images + thumbnails) lands in `data/`.
 
 > Windows: run `pwsh ./ingest-and-sync.ps1` instead of the shell script.
 
@@ -61,8 +61,8 @@ configuration, model servers, and hardware/timing.
 
 - **App** — open a PR and merge it to `main`; GitHub Actions builds and deploys it
   to NearlyFreeSpeech.
-- **Photos** — run `./ingest-and-sync`, choose **Serve / publish the gallery**,
-  then **Publish photos to your site**.
+- **Photos** — run `./ingest-and-sync` and give it your Lightroom export folder;
+  it publishes when it's done.
 
 See **[`deploy/README.md`](deploy/README.md)** for secrets, server setup, and the
 server's `.env`.

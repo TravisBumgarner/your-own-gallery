@@ -28,7 +28,7 @@ LOCAL_OUT="$ROOT/data/out"
 
 # Nothing to publish if the pipeline hasn't published locally yet.
 if [ ! -f "$LOCAL_OUT/db/latest" ]; then
-  echo "✖ No published gallery in $LOCAL_OUT — run Process first."
+  echo "✖ No processed gallery in $LOCAL_OUT."
   exit 1
 fi
 
@@ -45,19 +45,21 @@ if ! ssh $KEYOPT "$REMOTE" "test -f '$REMOTE_DIR/dist/boot.js'"; then
   exit 1
 fi
 
+# Never replace newer published work — e.g. from another computer, or a local
+# gallery that was started from scratch.
+SERVER_GEN="$(ssh $KEYOPT "$REMOTE" "cat '$REMOTE_DIR/data/out/db/fat-generation' 2>/dev/null || echo 0" | tr -d '[:space:]')"
+LOCAL_GEN="$(cat "$LOCAL_OUT/db/fat-generation" 2>/dev/null || echo 0)"
+if [ "$SERVER_GEN" -gt "$LOCAL_GEN" ]; then
+  echo "✖ The site has newer work (version $SERVER_GEN) than this computer (version $LOCAL_GEN) — not publishing over it."
+  exit 1
+fi
+
 echo "📁 Ensuring remote data dir…"
 ssh $KEYOPT "$REMOTE" "mkdir -p '$REMOTE_DIR/data/out'"
 
-# PUSH_REPLACE=1 mirrors local exactly (--delete removes server files that aren't
-# local). Default (unset) only adds new + updates changed files, leaving anything
-# already on the server in place. rsync transfers deltas either way.
-if [ "${PUSH_REPLACE:-}" = "1" ]; then
-  echo "🖼️  Publishing (replace everything) $LOCAL_OUT → $REMOTE:$REMOTE_DIR/data/out …"
-  rsync -azPh --delete -e "$RSH" --timeout=300 "$LOCAL_OUT/" "$REMOTE:$REMOTE_DIR/data/out/"
-else
-  echo "🖼️  Publishing (add new + update) $LOCAL_OUT → $REMOTE:$REMOTE_DIR/data/out …"
-  rsync -azPh -e "$RSH" --timeout=300 "$LOCAL_OUT/" "$REMOTE:$REMOTE_DIR/data/out/"
-fi
+# Adds new + updates changed files; never deletes anything on the server.
+echo "🖼️  Publishing $LOCAL_OUT → $REMOTE:$REMOTE_DIR/data/out …"
+rsync -azPh -e "$RSH" --timeout=300 "$LOCAL_OUT/" "$REMOTE:$REMOTE_DIR/data/out/"
 
 # The text-embedding model (~33MB) content search embeds each query with. Shipped
 # so the host never has to fetch it from HuggingFace on first search.
