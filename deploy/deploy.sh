@@ -13,7 +13,8 @@ cd "$(dirname "$0")/.."
 
 REMOTE="${DEPLOY_SSH_HOST:?Set DEPLOY_SSH_HOST (member_site@host)}"
 REMOTE_DIR="${DEPLOY_REMOTE_DIR:-/home/protected}"
-SSH="ssh -o BatchMode=yes -o ConnectTimeout=15"
+# Keepalives: compiling the DB driver can go quiet for minutes.
+SSH="ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -33,7 +34,9 @@ echo "📋 Preparing deployment manifests…"
 node -e "
 const fs=require('fs');
 const p=JSON.parse(fs.readFileSync('./backend/package.json','utf8'));
-const d={name:p.name,version:p.version,type:p.type,dependencies:{...p.dependencies}};
+const d={name:p.name,version:p.version,type:p.type,dependencies:{...p.dependencies},
+  // npm 12 skips install scripts unless allowed; this one compiles the DB driver.
+  allowScripts:{'better-sqlite3':true}};
 delete d.dependencies.shared;
 process.stdout.write(JSON.stringify(d,null,2));
 " > "$TMP/package.json"
@@ -62,6 +65,8 @@ $SSH "$REMOTE" "
   mkdir -p node_modules
   find node_modules -mindepth 1 -maxdepth 1 -exec rm -rf {} +
   npm install --omit=dev --no-package-lock --no-audit --no-fund
+  # A missing binary would crash the app on restart, so stop here instead.
+  node -e \"new (require('better-sqlite3'))(':memory:')\"
   chmod -R 755 dist frontend-dist
   mkdir -p node_modules/shared/dist
 "
