@@ -13,12 +13,12 @@ import { runStep } from './exec.js';
 import { ParamForm } from './ParamForm.js';
 import { ROOT } from './steps.js';
 
-// Pull reuses the NFS deploy's connection params (host/key/dir) — but not the
+// Pull reuses the publish connection params (host/key/dir) — but not the
 // public site URL, which is irrelevant to a download.
-const PULL_PARAMS = (DEPLOY_PARAMS.nearlyfreespeech ?? []).filter(
+const PULL_PARAMS = DEPLOY_PARAMS.filter(
   (p) => p.key !== 'DEPLOY_SITE_URL',
 );
-const SCRIPT = path.join(ROOT, 'deploy', 'nearlyfreespeech', 'pull.sh');
+const SCRIPT = path.join(ROOT, 'deploy', 'pull.sh');
 
 function openPath(p: string): void {
   const [cmd, args] =
@@ -40,7 +40,7 @@ function openPath(p: string): void {
 type Stage = 'params' | 'running' | 'ok' | 'failed';
 
 /** Pull the published data/out down from the NFS host so this machine can serve
- * or rebuild from it. Reuses the deploy's saved host/key, runs pull.sh live. */
+ * or rebuild from it. Reuses the saved host/key, runs pull.sh live. */
 export function PullStep({ onDone }: { onDone: () => void }) {
   const [stage, setStage] = useState<Stage>('params');
   const [detail, setDetail] = useState('');
@@ -48,7 +48,7 @@ export function PullStep({ onDone }: { onDone: () => void }) {
   const logPath = path.join(ROOT, '.deploy-logs', 'pull.log');
 
   const run = (vals: Record<string, string>) => {
-    saveDeployParams('nearlyfreespeech', vals); // values carry the site URL too
+    saveDeployParams(vals); // values carry the site URL too
     setStage('running');
     tail.current = [];
     mkdirSync(path.dirname(logPath), { recursive: true });
@@ -81,12 +81,12 @@ export function PullStep({ onDone }: { onDone: () => void }) {
         <Text bold>Download the gallery from your server</Text>
         <Text dimColor>
           Copies the database + photos down to this machine (e.g. onto a new or
-          wiped computer). Uses your saved deploy connection.
+          wiped computer). Uses your saved server settings.
         </Text>
         <ParamForm
           fields={PULL_PARAMS}
-          initial={loadDeployParams('nearlyfreespeech')}
-          onPersist={(v) => saveDeployParams('nearlyfreespeech', v)}
+          initial={loadDeployParams()}
+          onPersist={saveDeployParams}
           onSubmit={run}
           onCancel={onDone}
         />

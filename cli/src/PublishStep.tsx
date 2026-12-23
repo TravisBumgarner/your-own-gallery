@@ -6,13 +6,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Box, Text } from 'ink';
 import SelectInput from 'ink-select-input';
 import { useEscapeBack } from './useEscapeBack.js';
-import { DEPLOY_TARGETS, deployGuidePath } from './configFiles.js';
 import {
   DEPLOY_PARAMS,
-  deployScriptPath,
   hasSavedDeployParams,
   loadDeployParams,
-  pushScriptPath,
   saveDeployParams,
 } from './deployParams.js';
 import { runStep } from './exec.js';
@@ -26,15 +23,15 @@ type Stage =
   | 'needsApp'
   | 'running'
   | 'ok'
-  | 'failed'
-  | 'manual';
+  | 'failed';
 
-const label = (target: string) =>
-  DEPLOY_TARGETS.find((t) => t.value === target)?.label ?? target;
+const SCRIPT = path.join(ROOT, 'deploy', 'push.sh');
+const LOG_PATH = path.join(ROOT, '.deploy-logs', 'publish.log');
+const TITLE = 'Publish photos to your site';
 
 /** What's already on the host: is the app deployed (dist/boot.js) and does it have
  * a published gallery (data/out/db/latest)? One key-auth SSH round-trip, like the
- * deploy. On any SSH failure we report both false — the scripts re-check and emit
+ * publish. On any SSH failure we report both false — push.sh re-checks and emits
  * the precise error, so we never block on a flaky probe. */
 function serverState(
   vals: Record<string, string>,
@@ -96,28 +93,26 @@ function openPath(p: string): void {
   }
 }
 
-/** Edit and save a target's deploy params without running anything — the
- * "Deploy settings" entry in the Serve/deploy menu. Values persist
- * field-by-field, exactly like the pre-deploy form. */
+/** Edit and save the server connection without running anything — the "Server
+ * settings" entry in the Serve / publish menu. Values persist
+ * field-by-field, exactly like the pre-publish form. */
 export function DeployParamsEditor({
-  target,
   onDone,
   onBack,
 }: {
-  target: string;
   onDone: () => void;
   onBack: () => void;
 }) {
   return (
     <Box flexDirection="column">
-      <Text bold>Deploy settings — {label(target)}</Text>
+      <Text bold>Server settings</Text>
       <Text dimColor>Enter keeps each saved value.</Text>
       <ParamForm
-        fields={DEPLOY_PARAMS[target] ?? []}
-        initial={loadDeployParams(target)}
-        onPersist={(v) => saveDeployParams(target, v)}
+        fields={DEPLOY_PARAMS}
+        initial={loadDeployParams()}
+        onPersist={saveDeployParams}
         onSubmit={(v) => {
-          saveDeployParams(target, v);
+          saveDeployParams(v);
           onDone();
         }}
         onCancel={onBack}
@@ -126,107 +121,57 @@ export function DeployParamsEditor({
   );
 }
 
-/** Push to a remote target — either the app code (`action: 'app'`, deploy.sh) or
- * the photos + DB (`action: 'data'`, push.sh). Supported targets (have
- * DEPLOY_PARAMS) prompt for their env params — pre-filled, editable — then run
- * the script live, tee'd to a log file. Unsupported targets point at the markdown
- * guide. (localhost is handled by ServeStep, not here.) */
-export function DeployStep({
-  target,
-  action,
+/** Publish the photos + DB to the site (push.sh), prompting for the server
+ * connection first if it isn't saved yet. Runs live, tee'd to a log file. The app
+ * code isn't shipped from here — merging to main deploys that. */
+export function PublishStep({
   onDone,
   onBack,
 }: {
-  target: string;
-  /** 'app' = deploy code (deploy.sh); 'data' = publish photos + DB (push.sh). */
-  action: 'app' | 'data';
   onDone: () => void;
-  /** Esc on the first param field backs out to the deploy picker. */
+  /** Esc on the first param field backs out to the menu. */
   onBack: () => void;
 }) {
-  const fields = DEPLOY_PARAMS[target];
-  // Saved params from a completed earlier form → skip straight to the deploy
-  // (edit them via the deploy menu's Settings entry, or from a failure screen).
-  const skipForm = Boolean(fields) && hasSavedDeployParams(target);
-  const [stage, setStage] = useState<Stage>(
-    !fields ? 'manual' : skipForm ? 'checking' : 'params',
-  );
+  // Saved params from a completed earlier form → skip straight to publishing
+  // (edit them via the menu's settings entry, or from a failure screen).
+  const skipForm = hasSavedDeployParams();
+  const [stage, setStage] = useState<Stage>(skipForm ? 'checking' : 'params');
   const [detail, setDetail] = useState('');
   const tail = useRef<string[]>([]);
   const pendingVals = useRef<Record<string, string>>({});
 
-  const isData = action === 'data';
-  const title = isData
-    ? `Publish photos to ${label(target)}`
-    : `Update the app on ${label(target)}`;
-  const runningText = isData
-    ? `Publishing photos to ${label(target)}…`
-    : `Updating the app on ${label(target)}…`;
-  const okText = isData
-    ? `Photos published to ${label(target)}.`
-    : `App deployed to ${label(target)}.`;
-  const okNote = isData
-    ? 'Restart the daemon (NFSN panel → Daemons → Send Signals → TERM) so it serves the new release.'
-    : 'Next: Publish photos to load the gallery — the site has nothing to serve until you do.';
-  const script = isData ? pushScriptPath(target) : deployScriptPath(target);
-  const logPath = path.join(ROOT, '.deploy-logs', `${target}-${action}.log`);
-  const siteUrl = (loadDeployParams(target).DEPLOY_SITE_URL ?? '').trim();
+  const siteUrl = (loadDeployParams().DEPLOY_SITE_URL ?? '').trim();
 
-  // The params stage is handled by ParamForm; the manual-guide and the
-  // add/replace choice back out via Esc. Once it's running, Esc is off — use the
+  // The params stage is handled by ParamForm; the choice screens
+  // back out via Esc. Once it's running, Esc is off — use the
   // end-screen actions instead.
   useEscapeBack(
-    stage === 'manual' || stage === 'choose' || stage === 'needsApp'
-      ? onBack
-      : null,
+    stage === 'choose' || stage === 'needsApp' ? onBack : null,
   );
 
-  // Run one script live, tee'd to the shared log; resolves with its exit code.
-  const runScript = (
-    scriptPath: string,
-    env: Record<string, string>,
-  ): Promise<number> =>
-    runStep({ cmd: 'sh', args: [scriptPath], cwd: ROOT, env }, (line) => {
+  // Run push.sh live, tee'd to the log. PUSH_REPLACE picks add-vs-replace.
+  const launch = (vals: Record<string, string>, replace: boolean) => {
+    setStage('running');
+    tail.current = [];
+    mkdirSync(path.dirname(LOG_PATH), { recursive: true });
+    writeFileSync(LOG_PATH, `# ${TITLE}\n`);
+    const env = { ...vals, PUSH_REPLACE: replace ? '1' : '' };
+    runStep({ cmd: 'bash', args: [SCRIPT], cwd: ROOT, env }, (line) => {
       try {
-        appendFileSync(logPath, `${line}\n`);
+        appendFileSync(LOG_PATH, `${line}\n`);
       } catch {
-        // logging is best-effort; never break the deploy on a write error
+        // logging is best-effort; never break the publish on a write error
       }
       tail.current.push(line);
       if (tail.current.length > 200) tail.current.shift();
       setDetail(line);
-    });
-
-  // Run the script(s). data pushes pass PUSH_REPLACE for add-vs-replace; when
-  // deployAppFirst is set (publish chosen with no app on the host), run the app
-  // deploy first and only publish if it succeeds.
-  const launch = (
-    vals: Record<string, string>,
-    replace: boolean,
-    deployAppFirst = false,
-  ) => {
-    setStage('running');
-    tail.current = [];
-    mkdirSync(path.dirname(logPath), { recursive: true });
-    writeFileSync(logPath, `# ${title}\n`);
-    const env = isData ? { ...vals, PUSH_REPLACE: replace ? '1' : '' } : vals;
-    const chain = deployAppFirst
-      ? runScript(deployScriptPath(target), vals).then((code) =>
-          code === 0 ? runScript(script, env) : code,
-        )
-      : runScript(script, env);
-    chain.then((code) => setStage(code === 0 ? 'ok' : 'failed'));
+    }).then((code) => setStage(code === 0 ? 'ok' : 'failed'));
   };
 
+  // Probe the server once, then: no app → say how to deploy it; existing gallery
+  // → ask add-vs-replace; no gallery → first publish, just go.
   const run = (vals: Record<string, string>) => {
-    saveDeployParams(target, vals);
-    // App deploy: just go. Data publish needs the app on the host first; probe
-    // once, then: no app → offer to deploy it first; app + existing gallery →
-    // ask add-vs-replace; app + no gallery → first publish, just go.
-    if (!isData) {
-      launch(vals, false);
-      return;
-    }
+    saveDeployParams(vals);
     pendingVals.current = vals;
     setStage('checking');
     serverState(vals).then(({ app, data }) => {
@@ -240,7 +185,7 @@ export function DeployStep({
   // for the component's lifetime in all the ways that matter here).
   // biome-ignore lint/correctness/useExhaustiveDependencies: fire once on mount
   useEffect(() => {
-    if (skipForm) run(loadDeployParams(target));
+    if (skipForm) run(loadDeployParams());
   }, []);
 
   // Shared end-screen actions: open the live site, the full log, or finish.
@@ -251,46 +196,29 @@ export function DeployStep({
       items={[
         ...(siteUrl ? [{ label: 'Open the site', value: 'site' }] : []),
         { label: 'Open the full log', value: 'log' },
-        ...(stage === 'failed' && fields
-          ? [{ label: 'Edit deploy settings & retry', value: 'edit' }]
+        ...(stage === 'failed'
+          ? [{ label: 'Edit server settings & retry', value: 'edit' }]
           : []),
         { label: 'Finish', value: 'finish' },
       ]}
       onSelect={(item) => {
         if (item.value === 'site') openPath(siteUrl);
-        else if (item.value === 'log') openPath(logPath);
+        else if (item.value === 'log') openPath(LOG_PATH);
         else if (item.value === 'edit') setStage('params');
         else onDone();
       }}
     />
   );
 
-  if (stage === 'manual') {
-    return (
-      <Box flexDirection="column">
-        <Text bold>Deploy to {label(target)}</Text>
-        <Text>Automated deploy isn’t set up yet — follow the guide:</Text>
-        <Text color="cyan">
-          {'  '}
-          {deployGuidePath(target)}
-        </Text>
-        <SelectInput
-          items={[{ label: '← Back', value: 'back' }]}
-          onSelect={onBack}
-        />
-      </Box>
-    );
-  }
-
   if (stage === 'params') {
     return (
       <Box flexDirection="column">
-        <Text bold>{title}</Text>
+        <Text bold>{TITLE}</Text>
         <Text dimColor>Enter keeps each saved value.</Text>
         <ParamForm
-          fields={fields ?? []}
-          initial={loadDeployParams(target)}
-          onPersist={(v) => saveDeployParams(target, v)}
+          fields={DEPLOY_PARAMS}
+          initial={loadDeployParams()}
+          onPersist={saveDeployParams}
           onSubmit={run}
           onCancel={onBack}
         />
@@ -309,7 +237,7 @@ export function DeployStep({
   if (stage === 'choose') {
     return (
       <Box flexDirection="column">
-        <Text bold>{title}</Text>
+        <Text bold>{TITLE}</Text>
         <Text>Your site already has photos. What should I do?</Text>
         <SelectInput
           items={[
@@ -328,28 +256,20 @@ export function DeployStep({
   if (stage === 'needsApp') {
     return (
       <Box flexDirection="column">
-        <Text bold>{title}</Text>
+        <Text bold>{TITLE}</Text>
         <Text>
-          The app isn’t deployed on {label(target)} yet — publishing needs it
-          there first to load the database.
+          Can’t find the app on your server. Check the server settings, or merge
+          to main to deploy it.
         </Text>
         <SelectInput
           items={[
-            {
-              label: 'Deploy the app first, then publish (recommended)',
-              value: 'chain',
-            },
+            { label: 'Edit server settings & retry', value: 'edit' },
             { label: '← Back', value: 'back' },
           ]}
-          onSelect={(item) => {
-            if (item.value === 'chain') launch(pendingVals.current, false, true);
-            else onBack();
-          }}
+          onSelect={(item) =>
+            item.value === 'edit' ? setStage('params') : onBack()
+          }
         />
-        <Text dimColor>
-          {'  '}Builds + uploads the app, then publishes your photos. Esc to go
-          back.
-        </Text>
       </Box>
     );
   }
@@ -357,7 +277,7 @@ export function DeployStep({
   if (stage === 'running') {
     return (
       <Box flexDirection="column">
-        <Text color="cyan">{runningText}</Text>
+        <Text color="cyan">Publishing photos to your site…</Text>
         {/* Live tail — last few lines. Full output is in the log file. */}
         {tail.current.slice(-8).map((l, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: rolling tail snapshot
@@ -366,7 +286,7 @@ export function DeployStep({
             {l}
           </Text>
         ))}
-        <Text dimColor>Full log: {logPath}</Text>
+        <Text dimColor>Full log: {LOG_PATH}</Text>
       </Box>
     );
   }
@@ -375,10 +295,9 @@ export function DeployStep({
     return (
       <Box flexDirection="column">
         <Text color="green" bold>
-          ✓ {okText}
+          ✓ Photos published to your site.
         </Text>
-        <Text dimColor>{okNote}</Text>
-        <Text dimColor>Full log: {logPath}</Text>
+        <Text dimColor>Full log: {LOG_PATH}</Text>
         {endActions}
       </Box>
     );
@@ -388,7 +307,7 @@ export function DeployStep({
   return (
     <Box flexDirection="column">
       <Text color="red" bold>
-        ✖ {title} failed.
+        ✖ {TITLE} failed.
       </Text>
       {tail.current.slice(-15).map((l, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: static tail snapshot
@@ -397,7 +316,7 @@ export function DeployStep({
           {l}
         </Text>
       ))}
-      <Text dimColor>Full log: {logPath}</Text>
+      <Text dimColor>Full log: {LOG_PATH}</Text>
       {endActions}
     </Box>
   );

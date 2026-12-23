@@ -110,22 +110,6 @@ export const LIGHTROOM_PRESET = path.join(
   'lightroom-export-presets',
   'To Mobile Photo Gallery.lrtemplate',
 );
-/** Per-host deploy guides live here, one folder per target. */
-export const DEPLOY_DIR = path.join(ROOT, 'deploy');
-
-export interface DeployTarget {
-  value: string;
-  label: string;
-}
-export const DEPLOY_TARGETS: DeployTarget[] = [
-  { value: 'localhost', label: 'This computer' },
-  { value: 'nearlyfreespeech', label: 'NearlyFreeSpeech' },
-];
-
-/** Absolute path to a target's deploy guide. */
-export function deployGuidePath(target: string): string {
-  return path.join(DEPLOY_DIR, target, 'deploy.md');
-}
 
 const CLI_CACHE = path.join(ROOT, 'offline-processing', '.cli-cache');
 const BACKEND_ENV = path.join(ROOT, 'backend', '.env');
@@ -321,12 +305,6 @@ export interface Field {
 
 export const FIELDS: Field[] = [
   {
-    key: 'DEPLOY_TARGET',
-    label: 'Where will the gallery be hosted?',
-    default: 'localhost',
-    options: DEPLOY_TARGETS.map((t) => ({ label: t.label, value: t.value })),
-  },
-  {
     key: 'MODEL_SERVER_HOST',
     label: 'Where’s the tagging model running?',
     default: 'http://localhost:11434',
@@ -521,7 +499,7 @@ export const FIELDS: Field[] = [
     key: 'APP_PASSWORD',
     label: 'Gallery password',
     secret: true,
-    hint: 'Used to log into your gallery.',
+    hint: 'For the gallery served on this computer. Your site’s password is in .env on the server.',
   },
 ];
 
@@ -544,7 +522,6 @@ export function writeConfigFiles(v: Record<string, string>): {
   const visionHost = remote ? v.MODEL_SERVER_HOST : 'http://localhost:8090';
 
   const cliCache = `${[
-    `DEPLOY_TARGET=${v.DEPLOY_TARGET || 'localhost'}`,
     `DESTINATION_DIRECTORY=${DEST_DIR}`,
     `DATABASE_URL=${INGEST_DB}`,
     `VISION_SERVER_HOST=${visionHost}`,
@@ -561,7 +538,7 @@ export function writeConfigFiles(v: Record<string, string>): {
     .filter(Boolean)
     .join('\n')}\n`;
 
-  // localhost + nearlyfreespeech both serve media from local disk (file://).
+  // Serving on this computer only — the site has its own .env on the server.
   const backendEnv = `${[
     'PORT=8084',
     'NODE_ENV=production',
@@ -571,8 +548,6 @@ export function writeConfigFiles(v: Record<string, string>): {
     'CORS_ORIGIN=*',
     `STORAGE_URL=file://${DEST_DIR}`,
     `MODEL_CACHE_DIR=${MODEL_CACHE_DIR}`,
-    // Discriminator for the backend's boot-time config validation (per host).
-    `BACKEND_SERVER=${v.DEPLOY_TARGET || 'localhost'}`,
   ]
     .filter(Boolean)
     .join('\n')}\n`;

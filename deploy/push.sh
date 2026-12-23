@@ -5,8 +5,7 @@ set -euo pipefail
 # DB + the slim serving DB) UP to a NearlyFreeSpeech host — the inverse of
 # pull.sh, and the data half of a deploy. Run it after processing to push new
 # photos + the rebuilt DB WITHOUT re-deploying the app code. It reloads the
-# read-only serving DB on the host; you then restart the daemon so it serves the
-# new release.
+# read-only serving DB on the host, then restarts the server on the new release.
 #
 # The app must already be deployed (deploy.sh) — this runs its dist/boot.js to
 # load the served DB from the pushed data/out.
@@ -17,7 +16,7 @@ set -euo pipefail
 #   DEPLOY_REMOTE_DIR  default /home/protected
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$ROOT"
 
 REMOTE="${DEPLOY_SSH_HOST:?Set DEPLOY_SSH_HOST (member_site@host)}"
@@ -42,7 +41,7 @@ fi
 # The app has to be there to load the DB — point the user at the app deploy.
 if ! ssh $KEYOPT "$REMOTE" "test -f '$REMOTE_DIR/dist/boot.js'"; then
   echo "✖ The app isn't deployed at $REMOTE:$REMOTE_DIR yet."
-  echo "  Run 'Update the app' first, then publish photos."
+  echo "  Merge to main to deploy it, then publish photos."
   exit 1
 fi
 
@@ -58,6 +57,15 @@ if [ "${PUSH_REPLACE:-}" = "1" ]; then
 else
   echo "🖼️  Publishing (add new + update) $LOCAL_OUT → $REMOTE:$REMOTE_DIR/data/out …"
   rsync -azPh -e "$RSH" --timeout=300 "$LOCAL_OUT/" "$REMOTE:$REMOTE_DIR/data/out/"
+fi
+
+# The text-embedding model (~33MB) content search embeds each query with. Shipped
+# so the host never has to fetch it from HuggingFace on first search.
+if [ -d data/models/bge-small-en-v1.5 ]; then
+  echo "🧠 Syncing text-embedding model…"
+  ssh $KEYOPT "$REMOTE" "mkdir -p '$REMOTE_DIR/data/models'"
+  rsync -azPh -e "$RSH" --timeout=300 data/models/bge-small-en-v1.5/ \
+    "$REMOTE:$REMOTE_DIR/data/models/bge-small-en-v1.5/"
 fi
 
 echo "🗄️  Loading the read-only DB on the host…"
@@ -94,6 +102,8 @@ ssh $KEYOPT "$REMOTE" "
   fi
 "
 
+# The server exits when this changes; the NFSN daemon relaunches it.
+echo "🔄 Restarting the server…"
+ssh $KEYOPT "$REMOTE" "touch '$REMOTE_DIR/restart.txt'"
+
 echo "✅ Published to $REMOTE:$REMOTE_DIR"
-echo "   Restart the daemon so it serves the new release:"
-echo "   NFSN panel → Daemons → Send Signals → TERM (it relaunches)."

@@ -32,8 +32,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
-    "@types/react-dom": "^19.2.3",
-    "eas-cli": "^20.4.0",
+    "@types/react-dom": "~19.2.3",
     "eslint": "^9.0.0",
     "eslint-config-expo": "~56.0.4",
     "typescript": "~6.0.3"
@@ -45,7 +44,6 @@
     "ios:device": "expo run:ios --device",
     "ios:device:release": "expo run:ios --device --configuration Release",
     "prebuild:ios": "expo prebuild --platform ios",
-    "testflight": "eas build --platform ios --profile production --local --output ./build/app.ipa && eas submit --platform ios --profile production --path ./build/app.ipa",
     "web": "expo start --web",
     "lint": "expo lint",
     "postinstall": "setup-skia-web public"

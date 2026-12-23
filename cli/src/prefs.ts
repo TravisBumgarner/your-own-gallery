@@ -9,13 +9,10 @@ const PREFS = path.join(ROOT, '.orchestrator-prefs.json');
 export interface Prefs {
   /** Last import-from folder (Add mode). */
   importDir: string;
-  /** Last hosting target picked in the deploy menu. */
-  deployTarget: string;
 }
 
 const DEFAULTS: Prefs = {
   importDir: '',
-  deployTarget: '',
 };
 
 export function loadPrefs(): Prefs {

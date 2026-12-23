@@ -8,7 +8,6 @@ import {
   blastRadius,
   completePath,
   countStagingPhotos,
-  DEPLOY_TARGETS,
   expandHome,
   loadExistingValues,
   needsSetup,
@@ -16,10 +15,9 @@ import {
   SUPPORTED_IMAGE_FORMATS,
 } from './configFiles.js';
 import { ConfigStep } from './ConfigStep.js';
-import { DeployParamsEditor, DeployStep } from './DeployStep.js';
-import { DEPLOY_PARAMS } from './deployParams.js';
 import { LabelStep } from './LabelStep.js';
 import { loadPrefs, savePrefs } from './prefs.js';
+import { DeployParamsEditor, PublishStep } from './PublishStep.js';
 import { PullStep } from './PullStep.js';
 import { Runner } from './Runner.js';
 import { ServeStep } from './ServeStep.js';
@@ -53,15 +51,11 @@ type Screen =
   | 'backup-prompt'
   | 'done'
   | 'serve'
-  | 'deployRun'
+  | 'publish'
   | 'deploySettings'
   | 'pull'
   | 'config'
   | 'firstRun';
-
-/** The single remote deploy target (the non-localhost one). */
-const REMOTE_TARGET =
-  DEPLOY_TARGETS.find((t) => t.value !== 'localhost')?.value ?? 'nearlyfreespeech';
 
 /** Open a folder in the OS file manager (best-effort; the path is shown anyway). */
 function openInFileManager(p: string): void {
@@ -89,7 +83,6 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
   const [screen, setScreen] = useState<Screen>(
     forceSetup ? 'setup' : needsSetup() ? 'firstRun' : 'start',
   );
-  const cfg = useMemo(loadExistingValues, []);
 
   const [runMode, setRunMode] = useState<RunMode>('process');
   const [importDir, setImportDir] = useState<string>(prefs.importDir);
@@ -107,9 +100,6 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
   const [blast, setBlast] = useState<{ photos: number; hasDb: boolean } | null>(
     null,
   );
-  const [deployTarget, setDeployTarget] = useState<string>(prefs.deployTarget);
-  // Which half of a remote deploy DeployStep runs: 'app' (code) or 'data' (photos+DB).
-  const [deployAction, setDeployAction] = useState<'app' | 'data'>('data');
   // Live count of photos waiting in staging — polled while on the manual screen
   // so it updates as you drag files in (no need to leave + re-enter).
   const [stagedCount, setStagedCount] = useState(0);
@@ -117,9 +107,9 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
   // Persist selections once we commit to running.
   useEffect(() => {
     if (screen === 'run-pre' || screen === 'run-import') {
-      savePrefs({ importDir, deployTarget });
+      savePrefs({ importDir });
     }
-  }, [screen, importDir, deployTarget]);
+  }, [screen, importDir]);
 
   // Poll the staging folder while the manual-add screen is open.
   useEffect(() => {
@@ -129,7 +119,7 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
     return () => clearInterval(id);
   }, [screen]);
 
-  // Esc = go back one level. Delegated screens (setup/config/deploy-run/pull
+  // Esc = go back one level. Delegated screens (setup/config/publish/pull
   // manage their own Esc; run/label/serve are live processes that intentionally
   // don't take Esc — see their components). The top-level menus quit.
   useInput((_input, key) => {
@@ -146,7 +136,7 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
     } else if (screen === 'create-confirm') {
       setScreen('settings');
     } else if (screen === 'backup-prompt') {
-      setScreen('done'); // Esc = skip the backup, on to serve/deploy
+      setScreen('done'); // Esc = skip the backup, on to publish
     } else if (
       screen === 'start' ||
       screen === 'firstRun' ||
@@ -249,7 +239,7 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
             items={[
               { label: 'Add photos', value: 'add' },
               { label: 'Process photos', value: 'process' },
-              { label: 'Serve / deploy the gallery', value: 'deploy' },
+              { label: 'Serve / publish the gallery', value: 'deploy' },
               { label: 'Settings', value: 'settings' },
               { label: 'Quit', value: 'quit' },
             ]}
@@ -356,7 +346,7 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
 
       {screen === 'process-confirm' &&
         (() => {
-          // Read fresh (not the mount-time cfg) so a just-changed server shows.
+          // Read fresh so a just-changed server shows.
           const current = loadExistingValues();
           const host = current.MODEL_SERVER_HOST || '(not set)';
           const model = current.MODEL_SERVER_MODEL || '(not set)';
@@ -440,38 +430,20 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
 
       {screen === 'deploy' && (
         <Box flexDirection="column">
-          <Text bold>Serve / deploy the gallery</Text>
+          <Text bold>Serve / publish the gallery</Text>
           <SelectInput
             items={[
               { label: 'Serve on this computer', value: 'serve' },
               { label: 'Publish photos to your site', value: 'publish' },
-              { label: 'Update the app on your site', value: 'app' },
-              // Only automated targets have params to edit.
-              ...(DEPLOY_PARAMS[REMOTE_TARGET]
-                ? [
-                    {
-                      label: 'Deploy settings (server address, key…)',
-                      value: 'deploySettings',
-                    },
-                  ]
-                : []),
+              {
+                label: 'Server settings (address, key…)',
+                value: 'deploySettings',
+              },
               { label: '← Back', value: 'back' },
             ]}
             onSelect={(item) => {
-              if (item.value === 'serve') {
-                setDeployTarget('localhost');
-                savePrefs({ importDir, deployTarget: 'localhost' });
-                setScreen('serve');
-              } else if (item.value === 'deploySettings') {
-                setScreen('deploySettings');
-              } else if (item.value === 'publish' || item.value === 'app') {
-                setDeployTarget(REMOTE_TARGET);
-                savePrefs({ importDir, deployTarget: REMOTE_TARGET });
-                setDeployAction(item.value === 'publish' ? 'data' : 'app');
-                setScreen('deployRun');
-              } else {
-                setScreen('start');
-              }
+              if (item.value === 'back') setScreen('start');
+              else setScreen(item.value as Screen);
             }}
           />
         </Box>
@@ -482,17 +454,12 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
           <Text bold>Settings</Text>
           <SelectInput
             items={[
-              { label: 'Edit settings (host, model, password)', value: 'edit' },
+              { label: 'Edit settings (tagging server, model, password)', value: 'edit' },
               { label: 'Back up / restore (settings + gallery)', value: 'config' },
-              // Only meaningful with a remote host to pull from.
-              ...((cfg.DEPLOY_TARGET ?? 'localhost') !== 'localhost'
-                ? [
-                    {
-                      label: 'Download the gallery from your server',
-                      value: 'pull',
-                    },
-                  ]
-                : []),
+              {
+                label: 'Download the gallery from your server',
+                value: 'pull',
+              },
               { label: 'Start over (wipe & reprocess everything)', value: 'start-over' },
               { label: '← Back', value: 'back' },
             ]}
@@ -555,54 +522,26 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
 
       {screen === 'done' && (
         <Box flexDirection="column">
-          {(cfg.DEPLOY_TARGET || 'localhost') === 'localhost' ? (
-            <Box flexDirection="column">
-              <Text>Bring it up on this computer?</Text>
-              <SelectInput
-                items={[
-                  {
-                    label: 'Yes — build the web UI and serve it now',
-                    value: 'serve',
-                  },
-                  { label: 'No — just finish', value: 'finish' },
-                ]}
-                onSelect={(item) =>
-                  item.value === 'serve' ? setScreen('serve') : exit()
-                }
-              />
-            </Box>
-          ) : (
-            <Box flexDirection="column">
-              <Text>
-                Publish these photos to your site (
-                <Text bold>{cfg.DEPLOY_TARGET}</Text>) now?
-              </Text>
-              <SelectInput
-                items={[
-                  { label: 'Yes — publish photos', value: 'publish' },
-                  { label: 'No — just finish', value: 'finish' },
-                ]}
-                onSelect={(item) => {
-                  if (item.value === 'publish') {
-                    setDeployTarget(REMOTE_TARGET);
-                    setDeployAction('data');
-                    setScreen('deployRun');
-                  } else {
-                    exit();
-                  }
-                }}
-              />
-            </Box>
-          )}
+          <Text>Publish these photos to your site now?</Text>
+          <SelectInput
+            items={[
+              { label: 'Yes — publish photos', value: 'publish' },
+              { label: 'No — serve them on this computer', value: 'serve' },
+              { label: 'No — just finish', value: 'finish' },
+            ]}
+            onSelect={(item) =>
+              item.value === 'finish'
+                ? exit()
+                : setScreen(item.value as Screen)
+            }
+          />
         </Box>
       )}
 
       {screen === 'serve' && <ServeStep onDone={() => exit()} />}
 
-      {screen === 'deployRun' && (
-        <DeployStep
-          target={deployTarget}
-          action={deployAction}
+      {screen === 'publish' && (
+        <PublishStep
           onDone={() => exit()}
           onBack={() => setScreen('deploy')}
         />
@@ -610,7 +549,6 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
 
       {screen === 'deploySettings' && (
         <DeployParamsEditor
-          target={REMOTE_TARGET}
           onDone={() => setScreen('deploy')}
           onBack={() => setScreen('deploy')}
         />

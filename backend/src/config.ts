@@ -10,8 +10,9 @@ dotenv.config({
   path: path.join(path.dirname(fileURLToPath(import.meta.url)), '../.env'),
 });
 
-// Settings every deployment needs.
-const base = {
+// Validated at boot so a half-configured deploy fails immediately with a clear
+// list of what's missing, not at the first request.
+const schema = z.object({
   PORT: z.string().min(1),
   DATABASE_URL: z.string().min(1),
   NODE_ENV: z.string().default('production'),
@@ -24,31 +25,14 @@ const base = {
   // miss there means a silent 33MB HuggingFace download at first search, into
   // a directory that may not even be writable.
   MODEL_CACHE_DIR: z.string().min(1),
-};
-
-// Both supported targets (this computer, and a box you rsync to like
-// NearlyFreeSpeech) serve media from local disk — no object-storage creds.
-const localMedia = {
-  STORAGE_URL: z.string().optional(), // file://… or unset (legacy ../public)
-};
-
-// One variant per deploy target, keyed on BACKEND_SERVER. Validated at boot so a
-// half-configured deploy fails immediately with a clear list of what's missing,
-// not at the first request.
-const schema = z.discriminatedUnion('BACKEND_SERVER', [
-  z.object({ ...base, ...localMedia, BACKEND_SERVER: z.literal('localhost') }),
-  z.object({ ...base, ...localMedia, BACKEND_SERVER: z.literal('nearlyfreespeech') }),
-]);
+  // file://… — media is served from local disk. Unset = legacy ../public.
+  STORAGE_URL: z.string().optional(),
+});
 
 export type Config = z.infer<typeof schema>;
 
 function loadConfig(): Config {
-  // Back-compat: configs written before BACKEND_SERVER existed are local.
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    BACKEND_SERVER: process.env.BACKEND_SERVER ?? 'localhost',
-  };
-  const result = schema.safeParse(env);
+  const result = schema.safeParse(process.env);
   if (!result.success) {
     console.error('✖ Invalid backend configuration (backend/.env):');
     for (const issue of result.error.issues) {

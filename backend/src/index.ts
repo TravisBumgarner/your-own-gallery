@@ -1,3 +1,4 @@
+import { watchFile } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import compression from 'compression';
@@ -151,6 +152,16 @@ for (const dir of ['images', 'thumbnails']) {
 app.use('/api', photosRouter);
 app.use('/api', peopleRouter);
 app.use('/api', dogsRouter);
+
+// Deploys and photo publishes touch this file once everything is in place. Exit
+// so the NFSN daemon relaunches us on the new release (we can't be signalled over
+// SSH — daemons run outside the SSH environment).
+watchFile(path.join(__dirname, '../restart.txt'), { interval: 5000 }, (now, before) => {
+  // Also called once at startup if the file doesn't exist yet.
+  if (now.mtimeMs === before.mtimeMs) return;
+  console.log('restart.txt changed — exiting to pick up the new release');
+  process.exit(0);
+});
 
 // Start server
 app.listen(PORT, () => {

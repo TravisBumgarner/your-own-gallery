@@ -12,7 +12,7 @@ Everything runs natively through the one wizard, from the repo root:
 ./ingest-and-sync
 ```
 
-It installs dependencies on first run, walks first-time setup (hosting, tagging
+It installs dependencies on first run, walks first-time setup (tagging
 model, gallery password), then processes your photos and publishes the gallery.
 The only Docker it touches is the **vision-server** (faces/dogs), which it brings
 up on demand — nothing else needs containers.
@@ -28,7 +28,7 @@ up on demand — nothing else needs containers.
 ## How it runs
 
 The home menu is the pipeline, one stage at a time — run any on its own, or let
-them chain (Add offers to Process next; Process offers to deploy at the end):
+them chain (Add offers to Process next; Process offers to publish at the end):
 
 - **Add photos** — get images into the staging inbox at the repo root,
   **`pending-ingestion/`** (gitignored, created for you):
@@ -41,7 +41,7 @@ them chain (Add offers to Process next; Process offers to deploy at the end):
   photos or finish an interrupted run — tags/faces/dogs are tracked per photo, so
   it only touches what isn't done yet. After processing, originals are moved into
   a `_already_processed/` archive inside the inbox so they aren't re-scanned.
-- **Serve / deploy the gallery**.
+- **Serve / publish the gallery**.
 
 Reads JPG, PNG, GIF, BMP, TIFF, WebP — not HEIC or RAW (convert those first).
 
@@ -108,7 +108,9 @@ setup prompt.
 > tunnel it (VPN/SSH) otherwise. Stop the server with Ctrl-C (or
 > `docker compose --profile server down` in `offline-processing/`).
 >
-> Face/pet data is biometric-class — it stays on your machines and never goes to prod.
+> Face/pet data is biometric-class — the database the site
+> runs on has the face/dog embeddings stripped, but publishing also uploads the
+> full `ingest.sqlite` (embeddings included) to your server as an offsite backup.
 
 ## Hardware & timing
 
