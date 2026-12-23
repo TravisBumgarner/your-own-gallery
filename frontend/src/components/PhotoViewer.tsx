@@ -50,6 +50,8 @@ import { Tooltip } from './Tooltip';
  */
 const SLIDE_MS = 220;
 
+const MAX_ZOOM = 5;
+
 /**
  * Photos want a dark stage in every theme, so the image backdrop stays
  * near-black instead of following the theme background. All surrounding
@@ -139,7 +141,15 @@ export default function PhotoViewer({
     after: [],
   });
   const [downloading, setDownloading] = useState(false);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
+  // A failure belongs to the photo it happened on — don't carry it forward.
+  const [downloadFailure, setDownloadFailure] = useState<{
+    photoId: number;
+    message: string;
+  } | null>(null);
+  const downloadError =
+    downloadFailure && downloadFailure.photoId === photo?.id
+      ? downloadFailure.message
+      : null;
 
   const currentIndex = useMemo(
     () => (photo ? photos.findIndex((p) => p.id === photo.id) : -1),
@@ -163,21 +173,18 @@ export default function PhotoViewer({
     [inResults, neighbors, onNavigate, onSelectPhoto, photo],
   );
 
-  // A failure belongs to the photo it happened on — don't carry it forward.
-  useEffect(() => {
-    setDownloadError(null);
-  }, [photo?.id]);
-
   const handleDownload = useCallback(async () => {
     if (!photo || downloading) return;
     setDownloading(true);
-    setDownloadError(null);
+    setDownloadFailure(null);
     try {
       await downloadPhoto(photo);
     } catch (err) {
-      setDownloadError(
-        err instanceof Error ? err.message : 'Could not download this photo',
-      );
+      setDownloadFailure({
+        photoId: photo.id,
+        message:
+          err instanceof Error ? err.message : 'Could not download this photo',
+      });
     } finally {
       setDownloading(false);
     }
@@ -190,17 +197,14 @@ export default function PhotoViewer({
   // which centres the middle (current) slot.
   const [areaWidth, setAreaWidth] = useState(0);
   const translateX = useSharedValue(0);
-  const isAnimatingRef = useRef(false);
+  // A shared value, not a ref: the pan worklet reads it on the UI thread.
+  const isAnimating = useSharedValue(false);
   // Set when a tap/key navigation commits, so the layout effect below knows to
   // start the incoming photo offset and settle it, rather than snapping.
   const settleFromRef = useRef<'prev' | 'next' | null>(null);
 
-  const releaseAnimating = useCallback(() => {
-    isAnimatingRef.current = false;
-  }, []);
-
   const animatedSlideStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: translateX.value }],
+    transform: [{ translateX: translateX.get() }],
   }));
 
   // Runs in the same commit as the shifted slots, whenever the photo changes
@@ -220,23 +224,46 @@ export default function PhotoViewer({
     settleFromRef.current = null;
     if (from && areaWidth > 0) {
       cancelAnimation(translateX);
-      const shifted = translateX.value + (from === 'next' ? areaWidth : -areaWidth);
+      const shifted = translateX.get() + (from === 'next' ? areaWidth : -areaWidth);
       // Clamp to the track's valid range in case of extreme chaining.
-      translateX.value = Math.max(-areaWidth * 2, Math.min(0, shifted));
-      isAnimatingRef.current = true;
-      translateX.value = withTiming(
+      translateX.set(Math.max(-areaWidth * 2, Math.min(0, shifted)));
+      isAnimating.set(true);
+      translateX.set(withTiming(
         -areaWidth,
         { duration: SLIDE_MS },
         (finished) => {
           'worklet';
-          if (finished) runOnJS(releaseAnimating)();
+          if (finished) isAnimating.set(false);
         },
-      );
+      ));
       return;
     }
-    translateX.value = -areaWidth;
-    isAnimatingRef.current = false;
-  }, [photo?.id, areaWidth, translateX, releaseAnimating]);
+    translateX.set(-areaWidth);
+    isAnimating.set(false);
+  }, [photo?.id, areaWidth, translateX, isAnimating]);
+
+  // Pinch zoom applies to the current photo only. The offsets are measured from
+  // the centre of the image area.
+  // Keyed to the photo and width, so it resets itself when either changes.
+  const zoomKey = `${photo?.id}:${areaWidth}`;
+  const [zoomedKey, setZoomedKey] = useState<string | null>(null);
+  const zoomed = zoomedKey === zoomKey;
+  const areaHeight = useSharedValue(0);
+  const zoom = useSharedValue(1);
+  const zoomX = useSharedValue(0);
+  const zoomY = useSharedValue(0);
+  const isPinching = useSharedValue(false);
+  const lastPinch = useSharedValue<{
+    scale: number;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  useLayoutEffect(() => {
+    zoom.set(1);
+    zoomX.set(0);
+    zoomY.set(0);
+  }, [photo?.id, areaWidth, zoom, zoomX, zoomY]);
 
   // Fetch chronological neighbors. They drive prev/next only when the photo
   // isn't in the current result set, and the strip only when it's shown — so
@@ -334,14 +361,22 @@ export default function PhotoViewer({
       if (direction === 'next' && nextDisabled) return;
       if (direction === 'prev' && prevDisabled) return;
       if (areaWidth > 0) {
-        isAnimatingRef.current = true;
+        isAnimating.set(true);
         const target = direction === 'next' ? -areaWidth * 2 : 0;
-        translateX.value = withTiming(target, { duration: SLIDE_MS });
+        translateX.set(withTiming(target, { duration: SLIDE_MS }));
       }
       settleFromRef.current = direction;
       commitNav(direction);
     },
-    [areaWidth, commitNav, nextDisabled, photo, prevDisabled, translateX],
+    [
+      areaWidth,
+      commitNav,
+      isAnimating,
+      nextDisabled,
+      photo,
+      prevDisabled,
+      translateX,
+    ],
   );
 
   // Keyboard nav on web. RN doesn't have a keydown event on native.
@@ -356,22 +391,109 @@ export default function PhotoViewer({
     return () => document.removeEventListener('keydown', handler);
   }, [photo, onClose, slideTo]);
 
+  const photoRatio =
+    photo?.width && photo?.height
+      ? photo.width / photo.height
+      : photo?.aspectRatio;
+
+  const zoomGesture = useMemo(() => {
+    // Keeps the photo's edges from being dragged inside the image area.
+    const moveTo = (x: number, y: number) => {
+      'worklet';
+      const h = areaHeight.get();
+      const ratio = photoRatio || areaWidth / (h || 1);
+      const fittedWidth = Math.min(areaWidth, h * ratio);
+      const fittedHeight = Math.min(h, areaWidth / ratio);
+      const maxX = Math.max(0, (fittedWidth * zoom.get() - areaWidth) / 2);
+      const maxY = Math.max(0, (fittedHeight * zoom.get() - h) / 2);
+      zoomX.set(Math.max(-maxX, Math.min(maxX, x)));
+      zoomY.set(Math.max(-maxY, Math.min(maxY, y)));
+    };
+
+    const pinch = Gesture.Pinch()
+      .onStart(() => {
+        'worklet';
+        isPinching.set(true);
+        lastPinch.set(null);
+      })
+      .onUpdate((e) => {
+        'worklet';
+        // The focal point jumps when a finger lifts; re-anchor on return.
+        if (e.numberOfPointers < 2) {
+          lastPinch.set(null);
+          return;
+        }
+        const x = e.focalX - areaWidth / 2;
+        const y = e.focalY - areaHeight.get() / 2;
+        const last = lastPinch.get();
+        lastPinch.set({ scale: e.scale, x, y });
+        if (!last) return;
+        const previousZoom = zoom.get();
+        zoom.set(Math.max(
+          1,
+          Math.min(MAX_ZOOM, (previousZoom * e.scale) / last.scale),
+        ));
+        const change = zoom.get() / previousZoom;
+        // Keep the point under the fingers under the fingers.
+        moveTo(
+          x - (last.x - zoomX.get()) * change,
+          y - (last.y - zoomY.get()) * change,
+        );
+      })
+      .onEnd(() => {
+        'worklet';
+        isPinching.set(false);
+        const isZoomed = zoom.get() > 1.02;
+        if (!isZoomed) {
+          zoom.set(1);
+          zoomX.set(0);
+          zoomY.set(0);
+        }
+        runOnJS(setZoomedKey)(isZoomed ? zoomKey : null);
+      });
+
+    const pan = Gesture.Pan()
+      .enabled(zoomed)
+      .maxPointers(1)
+      .onChange((e) => {
+        'worklet';
+        if (isPinching.get()) return;
+        moveTo(zoomX.get() + e.changeX, zoomY.get() + e.changeY);
+      });
+
+    return Gesture.Simultaneous(pinch, pan);
+  }, [
+    areaHeight,
+    areaWidth,
+    isPinching,
+    lastPinch,
+    photoRatio,
+    zoom,
+    zoomKey,
+    zoomX,
+    zoomY,
+    zoomed,
+  ]);
+
   const panGesture = useMemo(
     () =>
       Gesture.Pan()
+        // While zoomed, dragging moves the photo instead of changing it.
+        .enabled(!zoomed)
+        .maxPointers(1)
         .activeOffsetX([-12, 12])
         .failOffsetY([-20, 20])
         .onUpdate((e) => {
           'worklet';
-          if (isAnimatingRef.current) return;
+          if (isAnimating.get()) return;
           // The track rests at -areaWidth, so drag from there rather than 0.
-          translateX.value = -areaWidth + e.translationX;
+          translateX.set(-areaWidth + e.translationX);
         })
         .onEnd((e) => {
           'worklet';
           const rest = -areaWidth;
           if (areaWidth === 0) {
-            translateX.value = withSpring(rest);
+            translateX.set(withSpring(rest));
             return;
           }
           const threshold = areaWidth * 0.22;
@@ -381,16 +503,17 @@ export default function PhotoViewer({
           const goPrev =
             (e.translationX > threshold || velocity > 800) && !prevDisabled;
           if (!goNext && !goPrev) {
-            translateX.value = withSpring(rest, {
+            isAnimating.set(false);
+            translateX.set(withSpring(rest, {
               damping: 18,
               stiffness: 220,
-            });
+            }));
             return;
           }
           const direction: 'prev' | 'next' = goNext ? 'next' : 'prev';
           const target = goNext ? -areaWidth * 2 : 0;
-          isAnimatingRef.current = true;
-          translateX.value = withTiming(
+          isAnimating.set(true);
+          translateX.set(withTiming(
             target,
             { duration: SLIDE_MS },
             (finished) => {
@@ -398,19 +521,25 @@ export default function PhotoViewer({
               if (finished) {
                 runOnJS(commitNav)(direction);
               } else {
-                runOnJS(releaseAnimating)();
+                isAnimating.set(false);
               }
             },
-          );
+          ));
         }),
     [
       areaWidth,
       commitNav,
       nextDisabled,
       prevDisabled,
-      releaseAnimating,
+      isAnimating,
       translateX,
+      zoomed,
     ],
+  );
+
+  const viewerGesture = useMemo(
+    () => Gesture.Race(panGesture, zoomGesture),
+    [panGesture, zoomGesture],
   );
 
   const hasNeighbors =
@@ -461,17 +590,18 @@ export default function PhotoViewer({
             ]}
           >
             {/* Image area */}
-            <View
-              style={[
-                styles.imageArea,
-                { backgroundColor: PHOTO_STAGE_BG },
-              ]}
-              onLayout={(e) => {
-                const w = e.nativeEvent.layout.width;
-                if (w && w !== areaWidth) setAreaWidth(w);
-              }}
-            >
-              <GestureDetector gesture={panGesture}>
+            <GestureDetector gesture={viewerGesture}>
+              <View
+                style={[
+                  styles.imageArea,
+                  { backgroundColor: PHOTO_STAGE_BG },
+                ]}
+                onLayout={(e) => {
+                  const { width: w, height: h } = e.nativeEvent.layout;
+                  areaHeight.set(h);
+                  if (w && w !== areaWidth) setAreaWidth(w);
+                }}
+              >
                 <Animated.View style={[styles.track, animatedSlideStyle]}>
                   {/* Keyed by photo id, not slot position: when the strip shifts,
                     React moves these nodes rather than remounting them, so the
@@ -479,9 +609,13 @@ export default function PhotoViewer({
                     never flashes back to a placeholder. */}
                   {[prevPhoto, photo, nextPhoto].map((p, slot) =>
                     p ? (
-                      <View
+                      <ZoomSlot
                         key={p.id}
-                        style={[styles.slot, { width: slotWidth(slot) }]}
+                        width={slotWidth(slot)}
+                        active={slot === 1}
+                        zoom={zoom}
+                        zoomX={zoomX}
+                        zoomY={zoomY}
                       >
                         <Image
                           source={{ uri: imageUrl(p.originalPath) }}
@@ -494,10 +628,12 @@ export default function PhotoViewer({
                           placeholderContentFit="contain"
                           contentFit="contain"
                           transition={100}
+                          // Full resolution once zoomed, so it stays sharp.
+                          allowDownscaling={!(slot === 1 && zoomed)}
                           style={StyleSheet.absoluteFill}
                           recyclingKey={String(p.id)}
                         />
-                      </View>
+                      </ZoomSlot>
                     ) : (
                       // Keeps the middle slot centred at either end of the list.
                       <View
@@ -507,8 +643,8 @@ export default function PhotoViewer({
                     ),
                   )}
                 </Animated.View>
-              </GestureDetector>
-            </View>
+              </View>
+            </GestureDetector>
 
             {/* Neighbors strip. Keyed by breakpoint: the collapse animation
                 drives height on mobile but width on desktop, and a resize
@@ -635,6 +771,39 @@ export default function PhotoViewer({
 // Sub-components
 // ────────────────────────────────────────────────────────────────────────────
 
+/** A filmstrip slot; only the active (current) one follows the pinch zoom. */
+function ZoomSlot({
+  width,
+  active,
+  zoom,
+  zoomX,
+  zoomY,
+  children,
+}: {
+  width: number | '100%';
+  active: boolean;
+  zoom: SharedValue<number>;
+  zoomX: SharedValue<number>;
+  zoomY: SharedValue<number>;
+  children: React.ReactNode;
+}) {
+  const zoomStyle = useAnimatedStyle(
+    () => ({
+      transform: [
+        { translateX: active ? zoomX.get() : 0 },
+        { translateY: active ? zoomY.get() : 0 },
+        { scale: active ? zoom.get() : 1 },
+      ],
+    }),
+    [active],
+  );
+  return (
+    <Animated.View style={[styles.slot, { width }, zoomStyle]}>
+      {children}
+    </Animated.View>
+  );
+}
+
 function IconBtn({
   name,
   onPress,
@@ -701,12 +870,12 @@ function NeighborsStrip({
   const collapseStyle = useAnimatedStyle(() =>
     isMobile
       ? {
-          height: progress.value * NEIGHBORS_STRIP_HEIGHT,
-          opacity: progress.value,
+          height: progress.get() * NEIGHBORS_STRIP_HEIGHT,
+          opacity: progress.get(),
         }
       : {
-          width: progress.value * NEIGHBORS_STRIP_WIDTH,
-          opacity: progress.value,
+          width: progress.get() * NEIGHBORS_STRIP_WIDTH,
+          opacity: progress.get(),
         },
   );
   return (
@@ -807,13 +976,13 @@ function MetadataPanel({
     isMobile
       ? {
           height:
-            Math.min(contentHeight.value, METADATA_MAX_HEIGHT_MOBILE) *
-            progress.value,
-          opacity: progress.value,
+            Math.min(contentHeight.get(), METADATA_MAX_HEIGHT_MOBILE) *
+            progress.get(),
+          opacity: progress.get(),
         }
       : {
-          width: progress.value * METADATA_PANEL_WIDTH,
-          opacity: progress.value,
+          width: progress.get() * METADATA_PANEL_WIDTH,
+          opacity: progress.get(),
         },
   );
 
@@ -854,7 +1023,7 @@ function MetadataPanel({
           <View
             style={{ padding: SPACING.MEDIUM, gap: SPACING.SMALL }}
             onLayout={(e) => {
-              contentHeight.value = e.nativeEvent.layout.height;
+              contentHeight.set(e.nativeEvent.layout.height);
             }}
           >
         <Text
