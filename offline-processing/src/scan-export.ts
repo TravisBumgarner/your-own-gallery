@@ -1,24 +1,20 @@
-import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { imagesDir, loadConfig } from '@/config.js';
 import { endExiftool, extractExifData } from '@/exif.js';
+import { hashFile } from '@/hash.js';
 import { generateUUID } from '@/process.js';
-import { scanDirectory } from '@/scan.js';
+import { isVideoFile, scanDirectory } from '@/scan.js';
 import { settings } from '@/settings.js';
+import { FFMPEG_MISSING, hasFfmpeg } from '@/video.js';
 
-// Read-only preview of an import: how many photos in a Lightroom export folder
+// Read-only preview of an import: how many photos and videos in a Lightroom export folder
 // (argv[2]) are new, already in the gallery, or a changed export of a photo it
 // has. Applies the same rules as ingest and prints one line of JSON.
 const EXPORT_RE = /_exported_for_viewing_locally\.[^.]+$/i;
 const BATCH = settings.ingest.batchSize;
-
-const hashFile = async (file: string) =>
-  createHash('sha256')
-    .update(await fs.readFile(file))
-    .digest('hex');
 
 async function inBatches<T, R>(items: T[], fn: (item: T) => Promise<R>) {
   const out: R[] = [];
@@ -72,6 +68,9 @@ async function main() {
 
   const uuids = new Set(rows.map((r) => r.uuid));
   const changed = exported.filter((e) => !known.has(e.hash));
+  if (changed.some((e) => isVideoFile(e.file)) && !(await hasFfmpeg())) {
+    throw new Error(FFMPEG_MISSING);
+  }
   const isUpdate = await inBatches(changed, async (e) => {
     const { dateCaptured } = await extractExifData(e.file);
     return uuids.has(generateUUID(path.relative(dir, e.file), dateCaptured));

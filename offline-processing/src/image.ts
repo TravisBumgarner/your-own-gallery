@@ -28,7 +28,9 @@ export function approximateAspectRatio(width: number, height: number): number {
   return Math.round(rawRatio * 100) / 100;
 }
 
-export async function generateBlurhash(imagePath: string): Promise<string> {
+export async function generateBlurhash(
+  imagePath: string | Buffer,
+): Promise<string> {
   const image = sharp(imagePath, { failOn: 'none' });
   const { data, info } = await image
     .toColourspace('srgb')
@@ -47,7 +49,7 @@ export async function generateBlurhash(imagePath: string): Promise<string> {
 }
 
 export async function createThumbnail(
-  imagePath: string,
+  imagePath: string | Buffer,
   outputPath: string,
 ): Promise<{ width: number; height: number }> {
   const { data, info } = await sharp(imagePath, { failOn: 'none' })

@@ -7,6 +7,7 @@ import { WasmEmbedder } from 'shared/embed';
 import { imagesDir, loadConfig, modelCacheDir } from '@/config.js';
 import { fmtDuration, status, summary } from '@/progress.js';
 import { settings } from '@/settings.js';
+import { FRAME_POSITIONS, videoFrame } from '@/video.js';
 
 const RETRY_DELAYS_MS = [500, 1500, 3500];
 
@@ -203,6 +204,45 @@ async function resolveModel(modelHost: string, model: string): Promise<string> {
   }
 }
 
+/** What the model looks at, as base64 JPEGs: the photo itself, or frames spread
+ * through a video. Downscaled to MAX_IMAGE_EDGE — full-res photos make the
+ * vision encoder crawl on CPU. .rotate() applies EXIF orientation. */
+async function imagesToTag(
+  filePath: string,
+  duration: number | null,
+): Promise<string[]> {
+  const sources = duration
+    ? await Promise.all(
+        FRAME_POSITIONS.map((at) => videoFrame(filePath, duration, at)),
+      )
+    : [filePath];
+  return Promise.all(
+    sources.map(async (source) =>
+      (
+        await sharp(source)
+          .rotate()
+          .resize(MAX_IMAGE_EDGE, MAX_IMAGE_EDGE, {
+            fit: 'inside',
+            withoutEnlargement: true,
+          })
+          .jpeg({ quality: 85 })
+          .toBuffer()
+      ).toString('base64'),
+    ),
+  );
+}
+
+/** One tag list from several, without repeats. Takes turns between the lists so
+ * no frame's main subjects end up last. */
+function mergeTags(lists: string[]): string {
+  const split = lists.map((l) => l.split(',').map((t) => t.trim()));
+  const merged = new Set<string>();
+  for (let i = 0; i < Math.max(...split.map((l) => l.length)); i++) {
+    for (const list of split) if (list[i]) merged.add(list[i].toLowerCase());
+  }
+  return [...merged].join(', ');
+}
+
 function vecToBuffer(vec: Float32Array): Buffer {
   return Buffer.from(vec.buffer, vec.byteOffset, vec.byteLength);
 }
@@ -257,6 +297,7 @@ async function main() {
       uuid: photos.uuid,
       filename: photos.filename,
       originalPath: photos.originalPath,
+      duration: photos.duration,
     })
     .from(photos)
     .where(isNull(photos.tags));
@@ -360,19 +401,13 @@ async function main() {
         try {
           const t0 = Date.now();
           const filePath = path.join(localImagesDir, row.originalPath);
-          // Downscale to MAX_IMAGE_EDGE before sending — full-res photos make the
-          // vision encoder crawl on CPU. .rotate() applies EXIF orientation.
-          const b64 = (
-            await sharp(filePath)
-              .rotate()
-              .resize(MAX_IMAGE_EDGE, MAX_IMAGE_EDGE, {
-                fit: 'inside',
-                withoutEnlargement: true,
-              })
-              .jpeg({ quality: 85 })
-              .toBuffer()
-          ).toString('base64');
-          const tags = await callGenerate(modelHost, model, apiKey, b64);
+          // A video is tagged from a few frames, one request each.
+          const perFrame: string[] = [];
+          for (const image of await imagesToTag(filePath, row.duration)) {
+            perFrame.push(await callGenerate(modelHost, model, apiKey, image));
+          }
+          const tags =
+            perFrame.length === 1 ? perFrame[0] : mergeTags(perFrame);
           const vec = await embedder.embed(tags);
           await db
             .update(photos)

@@ -106,6 +106,8 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
   const [scanning, setScanning] = useState(false);
   const [scan, setScan] = useState<ExportScan | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  // Lines the run wants you to see afterwards (e.g. really large videos).
+  const [notes, setNotes] = useState<string[]>([]);
   // Where setup/server/config return when they're done.
   const [returnTo, setReturnTo] = useState<Screen>('start');
   // First run opens straight on restore; Settings gets the full menu.
@@ -152,6 +154,7 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
   );
 
   const startRun = (mode: RunMode, fromImport = false) => {
+    setNotes([]);
     setUnfinished(mode);
     setImporting(fromImport);
     setScreen('run-pre');
@@ -448,9 +451,20 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
           </Text>
           <Runner
             steps={pre}
+            onNote={(line) => setNotes((prev) => [...prev, line])}
             onDone={() => setScreen('label')}
             onStop={() => setScreen('start')}
           />
+        </Box>
+      )}
+
+      {notes.length > 0 && (screen === 'label' || screen === 'done') && (
+        <Box flexDirection="column">
+          {notes.map((line) => (
+            <Text key={line} color="yellow">
+              {line}
+            </Text>
+          ))}
         </Box>
       )}
 

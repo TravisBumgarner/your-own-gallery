@@ -42,7 +42,13 @@ One straight line, with everything else under **Settings**:
 6. **Publish** to your site, then **clean up**: originals move into
    `_already_processed/` inside the inbox so they aren't re-scanned.
 
-Reads JPG, PNG, GIF, BMP, TIFF, WebP — not HEIC or RAW (convert those first).
+Reads JPG, PNG, GIF, BMP, TIFF, WebP — not HEIC or RAW (convert those first) — and
+videos: MP4, MOV, M4V, AVI, MPG, MTS.
+
+**Videos** need ffmpeg (`brew install ffmpeg`). Each is converted to a 1080p H.264
+MP4 with its location removed, and its thumbnail comes from 10% in. Search tags come
+from three frames (10%, 50%, 90%); faces and dogs aren't detected in videos. Really
+large ones are listed at the end of the run.
 
 **Lightroom:** install the preset (`File → Export → Add` →
 `lightroom-export-presets/To Mobile Photo Gallery.lrtemplate`). It writes viewing
@@ -75,6 +81,8 @@ use its default:
 | `images.thumbnail.width` / `.quality` | `300` / `85` | Grid thumbnail size + quality |
 | `images.full.maxDimension` / `.quality` | `null` / `90` | `null` = store originals untouched; a number downscales the longest edge |
 | `images.blurhash.componentsX/Y` | `4` / `3` | Blurhash placeholder detail |
+| `videos.shortEdge` / `.crf` / `.maxBitrateMbps` | `1080` / `23` / `6` | Video resolution, quality (lower = better) and size ceiling |
+| `videos.largeFileMb` | `100` | Size at which a video is listed at the end of a run |
 | `ingest.batchSize` | `20` | Images per parallel batch |
 | `tagging.concurrency` / `.prompt` | `2000` / built-in | In-flight vision-LLM requests + tag prompt |
 | `faces.detect.concurrency` / `dogs.detect.concurrency` | `4` / `2` | Detection parallelism |

@@ -12,7 +12,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expandHome } from 'shared/path';
 
-const IMAGE_RE = /\.(jpe?g|png|gif|bmp|tiff?|webp)$/i;
+const MEDIA_RE =
+  /\.(jpe?g|png|gif|bmp|tiff?|webp|mp4|mov|m4v|avi|mpe?g|mts|m2ts)$/i;
 /** Human-readable list of the formats the pipeline ingests (mirrors
  * offline-processing/src/scan.ts VALID_IMAGE_EXTENSIONS). HEIC/RAW are skipped. */
 export const SUPPORTED_IMAGE_FORMATS = 'JPG, PNG, GIF, BMP, TIFF, WebP';
@@ -172,7 +173,7 @@ export function needsSetup(): boolean {
 function countImages(dir: string, depth = 4): number {
   let n = 0;
   for (const e of listDir(dir)) {
-    if (e.isFile() && IMAGE_RE.test(e.name)) n++;
+    if (e.isFile() && MEDIA_RE.test(e.name)) n++;
     else if (e.isDirectory() && depth > 0) {
       n += countImages(path.join(dir, e.name), depth - 1);
     }
@@ -193,7 +194,7 @@ export function countStagingPhotos(depth = 6): number {
       if (e.isDirectory()) {
         if (e.name === ARCHIVE_DIR_NAME || d <= 0) continue;
         n += walk(path.join(dir, e.name), d - 1);
-      } else if (e.isFile() && IMAGE_RE.test(e.name)) {
+      } else if (e.isFile() && MEDIA_RE.test(e.name)) {
         n++;
       }
     }

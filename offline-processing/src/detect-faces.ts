@@ -1,8 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { isNull, sql } from 'drizzle-orm';
+import { and, isNull, not, sql } from 'drizzle-orm';
 import { createDb } from 'shared/db';
-import { faces, photos } from 'shared/db/schema';
+import { faces, isVideo, photos } from 'shared/db/schema';
 import { imagesDir, loadConfig } from '@/config.js';
 import { fmtDuration, status, summary } from '@/progress.js';
 import { settings } from '@/settings.js';
@@ -124,7 +124,7 @@ async function main() {
       height: photos.height,
     })
     .from(photos)
-    .where(isNull(photos.facesProcessedAt));
+    .where(and(isNull(photos.facesProcessedAt), not(isVideo)));
 
   const alreadyProcessed = totalRows - unprocessed.length;
 

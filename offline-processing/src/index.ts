@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { sql } from 'drizzle-orm';
@@ -6,12 +5,14 @@ import { createDb } from 'shared/db';
 import { photos } from 'shared/db/schema';
 import { loadConfig, STAGING_DIR } from '@/config.js';
 import { endExiftool } from '@/exif.js';
+import { hashFile } from '@/hash.js';
 import type { PhotoRecord } from '@/process.js';
-import { processImage } from '@/process.js';
-import { status, summary } from '@/progress.js';
+import { processImage, processVideo } from '@/process.js';
+import { fmtDuration, note, status, summary } from '@/progress.js';
 import { confirm } from '@/prompt.js';
-import { scanDirectory } from '@/scan.js';
+import { isVideoFile, scanDirectory } from '@/scan.js';
 import { settings } from '@/settings.js';
+import { FFMPEG_MISSING, hasFfmpeg } from '@/video.js';
 
 const PARALLEL_BATCH_SIZE = settings.ingest.batchSize;
 
@@ -53,25 +54,33 @@ async function main() {
   await fs.mkdir(thumbnailDir, { recursive: true });
   await fs.mkdir(sourceDir, { recursive: true });
 
-  // Scan for images
-  console.log('\nScanning for images...');
+  // Scan for photos and videos
+  console.log('\nScanning for photos and videos...');
   // Start over re-ingests the archived originals too (the library is the source
   // of truth for a rebuild); normal runs skip the archive.
   const includeArchive = process.env.INGEST_INCLUDE_ARCHIVE === '1';
-  const imagePaths = await scanDirectory(sourceDir, includeArchive);
-  console.log(`Found ${imagePaths.length} images\n`);
+  const allPaths = await scanDirectory(sourceDir, includeArchive);
+  const imagePaths = allPaths.filter((p) => !isVideoFile(p));
+  const videoPaths = allPaths.filter(isVideoFile);
+  console.log(
+    `Found ${imagePaths.length} photos and ${videoPaths.length} videos\n`,
+  );
+  // Before any work, not after an hour of photos.
+  if (videoPaths.length > 0 && !(await hasFfmpeg())) {
+    throw new Error(FFMPEG_MISSING);
+  }
 
   const records: PhotoRecord[] = [];
   const db = createDb(path.resolve(databaseUrl));
 
-  if (imagePaths.length === 0) {
-    console.log(`No images found in staging (${sourceDir}).`);
+  if (allPaths.length === 0) {
+    console.log(`Nothing found in staging (${sourceDir}).`);
   } else if (dryRun) {
     console.log('Files that would be processed:\n');
-    for (const imagePath of imagePaths) {
-      console.log(`  ${imagePath}`);
+    for (const file of allPaths) {
+      console.log(`  ${file}`);
     }
-    console.log(`\nTotal: ${imagePaths.length} files`);
+    console.log(`\nTotal: ${allPaths.length} files`);
   } else {
     // Process images in parallel batches
     let processed = 0;
@@ -130,13 +139,25 @@ async function main() {
       );
     }
 
+    const videos = await ingestVideos(videoPaths, {
+      db,
+      sourceDir,
+      outputDir,
+      thumbnailDir,
+      fileTransferMode,
+      knownHashes,
+    });
+    processed += videos.processed;
+    skipped += videos.skipped;
+    failed += videos.failed;
+
     const totalTime = (Date.now() - startTime) / 1000;
     console.log('\nProcessing complete!');
     console.log(`   Processed: ${processed}`);
     console.log(`   Already in gallery: ${skipped}`);
     console.log(`   Failed: ${failed}`);
     console.log(
-      `   Total time: ${Math.ceil(totalTime)}s (${(processed / totalTime).toFixed(1)} images/sec)`,
+      `   Total time: ${Math.ceil(totalTime)}s (${(processed / totalTime).toFixed(1)} files/sec)`,
     );
     summary(
       `${processed.toLocaleString()} new${skipped ? ` · ${skipped.toLocaleString()} already in gallery` : ''}${failed ? ` · ${failed} failed` : ''}`,
@@ -179,11 +200,7 @@ async function loadKnownHashes(
   for (let i = 0; i < unhashed.length; i += PARALLEL_BATCH_SIZE) {
     const batch = unhashed.slice(i, i + PARALLEL_BATCH_SIZE);
     const hashes = await Promise.all(
-      batch.map(async (r) =>
-        createHash('sha256')
-          .update(await fs.readFile(path.join(outputDir, r.file)))
-          .digest('hex'),
-      ),
+      batch.map((r) => hashFile(path.join(outputDir, r.file))),
     );
     db.transaction((tx) => {
       batch.forEach((r, n) => {
@@ -199,6 +216,93 @@ async function loadKnownHashes(
     );
   }
   return known;
+}
+
+const megabytes = (bytes: number) => {
+  const mb = bytes / 1024 / 1024;
+  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
+};
+
+/** Convert videos one at a time (ffmpeg already uses every core), saving each as
+ * it finishes so a stopped run never converts the same one twice. Ends with a
+ * list of the really large ones. */
+async function ingestVideos(
+  videoPaths: string[],
+  opts: {
+    db: ReturnType<typeof createDb>;
+    sourceDir: string;
+    outputDir: string;
+    thumbnailDir: string;
+    fileTransferMode: 'copy' | 'cut';
+    knownHashes: Set<string>;
+  },
+): Promise<{ processed: number; skipped: number; failed: number }> {
+  const counts = { processed: 0, skipped: 0, failed: 0 };
+  const large: { size: number; line: string }[] = [];
+
+  for (const [i, videoPath] of videoPaths.entries()) {
+    const name = path.basename(videoPath);
+    const position = `video ${i + 1} / ${videoPaths.length} · ${name}`;
+    status(position);
+    try {
+      const sourceSize = (await fs.stat(videoPath)).size;
+      const record = await processVideo(
+        videoPath,
+        opts.sourceDir,
+        opts.outputDir,
+        opts.thumbnailDir,
+        opts.fileTransferMode,
+        opts.knownHashes,
+        (done) => status(`${position} · ${Math.round(done * 100)}%`),
+      );
+      if (!record) {
+        counts.skipped++;
+        continue;
+      }
+      await upsertRecord(opts.db, record);
+      opts.knownHashes.add(record.contentHash);
+      counts.processed++;
+      const line = `${megabytes(record.fileSize)} · ${fmtDuration(record.duration ?? 0)} · ${name} (was ${megabytes(sourceSize)})`;
+      console.log(`  Video ${i + 1}/${videoPaths.length}: ${line}`);
+      if (record.fileSize >= settings.videos.largeFileMb * 1024 * 1024) {
+        large.push({ size: record.fileSize, line });
+      }
+    } catch (err) {
+      counts.failed++;
+      console.error(`  Failed: ${name} - ${err}`);
+      note(`Couldn’t convert ${name} — it’s not in the gallery.`);
+    }
+  }
+
+  if (large.length > 0) {
+    note(`Large videos (${settings.videos.largeFileMb} MB or more):`);
+    for (const { line } of large.sort((a, b) => b.size - a.size)) {
+      note(`  ${line}`);
+    }
+  }
+  return counts;
+}
+
+/** Insert, or replace the fields of a row that has the same uuid. */
+async function upsertRecord(
+  db: ReturnType<typeof createDb>,
+  record: PhotoRecord,
+): Promise<'inserted' | 'updated'> {
+  const { uuid, ...fields } = record;
+  const existing = await db
+    .select({ uuid: photos.uuid })
+    .from(photos)
+    .where(sql`${photos.uuid} = ${uuid}`)
+    .limit(1);
+  if (existing.length > 0) {
+    await db
+      .update(photos)
+      .set({ ...fields, updatedAt: new Date() })
+      .where(sql`${photos.uuid} = ${uuid}`);
+    return 'updated';
+  }
+  await db.insert(photos).values({ uuid, ...fields });
+  return 'inserted';
 }
 
 async function upsertRecordsToLocalDb(
@@ -218,23 +322,8 @@ async function upsertRecordsToLocalDb(
   let inserted = 0;
   let updated = 0;
   for (const record of records) {
-    const { uuid, ...fields } = record;
-    const existing = await db
-      .select()
-      .from(photos)
-      .where(sql`${photos.uuid} = ${uuid}`)
-      .limit(1);
-
-    if (existing.length > 0) {
-      await db
-        .update(photos)
-        .set({ ...fields, updatedAt: new Date() })
-        .where(sql`${photos.uuid} = ${uuid}`);
-      updated++;
-    } else {
-      await db.insert(photos).values({ uuid, ...fields });
-      inserted++;
-    }
+    if ((await upsertRecord(db, record)) === 'updated') updated++;
+    else inserted++;
   }
 
   const totalAfter = (

@@ -1,4 +1,5 @@
 import { ExifTool } from 'exiftool-vendored';
+import { isVideoFile } from '@/scan.js';
 
 const exiftool = new ExifTool({ maxProcs: 10 });
 
@@ -21,8 +22,13 @@ export async function extractExifData(imagePath: string): Promise<ExifData> {
     const camera =
       [metadata.Make, metadata.Model].filter(Boolean).join(' ').trim() || null;
     const lens = metadata.LensModel || metadata.LensID || null;
+    // iPhones put the local time (with its zone) of a video in CreationDate.
     const dateCaptured =
-      metadata.DateTimeOriginal || metadata.CreateDate || null;
+      metadata.DateTimeOriginal ||
+      (isVideoFile(imagePath) &&
+        (metadata as { CreationDate?: unknown }).CreationDate) ||
+      metadata.CreateDate ||
+      null;
     const iso = metadata.ISO || null;
     const shutterSpeed = metadata.ShutterSpeed || metadata.ExposureTime || null;
     const aperture = metadata.FNumber || metadata.Aperture || null;
@@ -37,7 +43,7 @@ export async function extractExifData(imagePath: string): Promise<ExifData> {
     return {
       camera,
       lens,
-      dateCaptured: dateCaptured ? new Date(String(dateCaptured)) : null,
+      dateCaptured: dateCaptured ? parseDate(String(dateCaptured)) : null,
       iso,
       shutterSpeed: shutterSpeed ? String(shutterSpeed) : null,
       aperture: aperture ? parseFloat(String(aperture)) : null,
@@ -59,6 +65,12 @@ export async function extractExifData(imagePath: string): Promise<ExifData> {
       label: null,
     };
   }
+}
+
+/** Cameras without a clock write dates like 0000:00:00; treat those as none. */
+function parseDate(raw: string): Date | null {
+  const date = new Date(raw);
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 export async function endExiftool() {

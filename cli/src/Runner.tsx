@@ -10,6 +10,7 @@ type Status = 'pending' | 'running' | 'done' | 'failed' | 'skipped' | 'stopped';
 // Mirror offline-processing/src/progress.ts — tasks emit these sentinel lines.
 const STATUS_PREFIX = '@@PG_STATUS@@';
 const SUMMARY_PREFIX = '@@PG_SUMMARY@@';
+const NOTE_PREFIX = '@@PG_NOTE@@';
 
 /** Runs a list of steps sequentially, showing a live checklist. Each step shows
  * a live status while running and a one-line summary once done (both emitted by
@@ -23,6 +24,7 @@ export function Runner({
   onDone,
   onStop,
   onFail,
+  onNote,
 }: {
   steps: Step[];
   onDone: () => void;
@@ -30,6 +32,8 @@ export function Runner({
   onStop?: () => void;
   /** Called when a step fails, with its last output. Omit to exit the app. */
   onFail?: (output: string) => void;
+  /** Called with each line a task wants kept on screen after the run. */
+  onNote?: (line: string) => void;
 }) {
   const { exit } = useApp();
   const [statuses, setStatuses] = useState<Status[]>(
@@ -84,6 +88,10 @@ export function Runner({
             setSummaryAt(i, summary);
             return;
           }
+          if (line.startsWith(NOTE_PREFIX)) {
+            onNote?.(line.slice(NOTE_PREFIX.length + 1));
+            return;
+          }
           // Raw task output: kept for failure scrollback, and shown live as a
           // rolling tail under the running step.
           tail.push(line);
@@ -116,7 +124,7 @@ export function Runner({
       }
       setTimeout(() => onDone(), 50);
     })();
-  }, [steps, exit, onDone, onStop, onFail]);
+  }, [steps, exit, onDone, onStop, onFail, onNote]);
 
   const glyph = (s: Status) =>
     s === 'done'

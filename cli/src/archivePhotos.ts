@@ -13,7 +13,8 @@ import { STAGING_DIR } from './configFiles.js';
 // _already_processed/ archive (so staging stays an inbox and they're not
 // re-scanned). Downstream tag/faces/dogs read the resized copies in data/out,
 // not staging, so this is safe to run right after ingest.
-const IMAGE_RE = /\.(jpe?g|png|gif|bmp|tiff?|webp)$/i;
+const MEDIA_RE =
+  /\.(jpe?g|png|gif|bmp|tiff?|webp|mp4|mov|m4v|avi|mpe?g|mts|m2ts)$/i;
 const ARCHIVE_DIR_NAME = '_already_processed';
 
 function listDir(dir: string) {
@@ -32,7 +33,7 @@ function findImages(dir: string): string[] {
     if (e.isDirectory()) {
       if (e.name === ARCHIVE_DIR_NAME) continue;
       out.push(...findImages(full));
-    } else if (e.isFile() && IMAGE_RE.test(e.name)) {
+    } else if (e.isFile() && MEDIA_RE.test(e.name)) {
       out.push(full);
     }
   }

@@ -13,6 +13,7 @@ import {
   like,
   lt,
   lte,
+  not,
   or,
   sql,
 } from 'drizzle-orm';
@@ -23,6 +24,7 @@ import {
   dogs as dogsTable,
   faceClusters,
   faces,
+  isVideo,
   photos,
 } from 'shared/db/schema';
 import { photoFiltersSchema, statsFiltersSchema } from 'shared/schemas';
@@ -51,6 +53,7 @@ export function buildFilterConditions(filters: {
   orientation?: string;
   rating?: number;
   label?: string;
+  mediaType?: 'photo' | 'video';
   keyword?: string;
   folder?: string;
   people?: string;
@@ -222,6 +225,10 @@ export function buildFilterConditions(filters: {
     } else if (labels.length > 1) {
       conditions.push(or(...labels.map((l) => sql`${photos.label} = ${l}`)));
     }
+  }
+
+  if (filters.mediaType) {
+    conditions.push(filters.mediaType === 'video' ? isVideo : not(isVideo));
   }
 
   if (filters.keyword) {

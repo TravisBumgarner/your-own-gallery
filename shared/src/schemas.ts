@@ -23,6 +23,7 @@ export const photoFiltersSchema = z.object({
   orientation: z.string().default(''),
   rating: z.coerce.number().int().optional(),
   label: z.string().default(''),
+  mediaType: z.enum(['photo', 'video']).optional(),
   keyword: z.string().default(''),
   folder: z.string().default(''),
   people: z.string().default(''),
@@ -57,6 +58,7 @@ export const statsFiltersSchema = z.object({
   selectedDates: z.string().default(''),
   rating: z.coerce.number().int().optional(),
   label: z.string().default(''),
+  mediaType: z.enum(['photo', 'video']).optional(),
   keyword: z.string().default(''),
   folder: z.string().default(''),
 });
