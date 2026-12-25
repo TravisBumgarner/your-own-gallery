@@ -226,7 +226,8 @@ export function migrateConfig(): boolean {
 }
 
 const DEFAULT_MODEL_HOST = 'http://localhost:11434';
-const DEFAULT_MODEL = 'qwen3-vl:8b';
+// Not plain qwen3-vl:8b: that one thinks at length first, ~10x slower.
+const DEFAULT_MODEL = 'qwen3-vl:8b-instruct';
 
 const VISION_SERVER_HOST_LINE = 'VISION_SERVER_HOST=http://localhost:8090';
 

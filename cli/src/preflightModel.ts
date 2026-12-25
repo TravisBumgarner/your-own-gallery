@@ -170,7 +170,10 @@ async function main() {
   const base = (s: string) => s.split(':')[0];
   const resolveName = (list: string[]): string | null => {
     if (list.includes(model)) return model;
-    if (!model.includes(':') && list.includes(`${model}:latest`)) return model;
+    // A name with a tag means exactly that one: qwen3-vl:8b-instruct isn't
+    // qwen3-vl:8b, which thinks for a minute about every photo.
+    if (model.includes(':')) return null;
+    if (list.includes(`${model}:latest`)) return model;
     const variants = list.filter((n) => base(n) === base(model));
     return variants.length === 1 ? variants[0] : null;
   };
@@ -178,7 +181,7 @@ async function main() {
   let resolved = resolveName(installed);
   if (resolved === null) {
     const variants = installed.filter((n) => base(n) === base(model));
-    if (variants.length > 1) {
+    if (!model.includes(':') && variants.length > 1) {
       die(
         `Multiple "${base(model)}" tags installed: ${variants.join(', ')}.`,
         'Enter the exact one.',
