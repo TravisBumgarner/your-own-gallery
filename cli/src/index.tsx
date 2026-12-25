@@ -22,7 +22,7 @@ process.env.PG_UI = '1';
 
 // Fix configs written under the old Docker model (host.docker.internal → localhost).
 if (migrateConfig()) {
-  console.log('Updated config: host.docker.internal → localhost (now native).');
+  console.log('Updated your saved settings.');
 }
 
 ensureConfig();

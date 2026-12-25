@@ -208,6 +208,13 @@ export function migrateConfig(): boolean {
       if (p === CLI_CACHE && !/^VISION_SERVER_HOST=/m.test(txt)) {
         txt = `${txt.replace(/\n?$/, '\n')}${VISION_SERVER_HOST_LINE}\n`;
       }
+      // The old suggestion thinks for over a minute about every photo.
+      if (p === CLI_CACHE) {
+        txt = txt.replace(
+          /^MODEL_SERVER_MODEL=qwen3-vl:8b$/m,
+          `MODEL_SERVER_MODEL=${DEFAULT_MODEL}`,
+        );
+      }
       // Back-fill MODEL_CACHE_DIR for backend configs written before content
       // search read it from env (it used to resolve against the cwd). The
       // backend now requires it, so without this an existing .env fails boot.
