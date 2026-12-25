@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# One entrypoint for the whole offline side: first-run setup (writes
-# .cli-cache + backend/.env), then the Source → Process → Sync orchestrator.
+# One entrypoint for the whole offline side: import, process and publish.
 set -euo pipefail
 
 cd "$(dirname "$0")"

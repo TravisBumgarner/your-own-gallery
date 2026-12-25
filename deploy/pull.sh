@@ -29,7 +29,7 @@ STATUS="@@PG_STATUS@@"
 
 if [ "${1:-}" = "--check" ]; then
   if ! $SSH "$REMOTE" true; then
-    echo "✖ Can't connect to $REMOTE — check Settings → Server settings."
+    echo "✖ Can't connect to $REMOTE — check the server address and key."
     exit 1
   fi
   if ! $SSH "$REMOTE" "test -f '$REMOTE_DIR/dist/boot.js' && mkdir -p '$REMOTE_DIR/data/out' && test -w '$REMOTE_DIR/data/out'"; then
@@ -75,13 +75,16 @@ mkdir -p "$LOCAL_OUT/images" "$LOCAL_OUT/thumbnails"
 # Sums file sizes in the given folders: "<files> <bytes>".
 TOTALS="-type f -exec stat -f '%z' {} + | awk '{ b += \$1 } END { printf \"%d %.0f\", NR, b }'"
 
-# Live progress while a download runs: watch <files> <bytes> <folder>...
+# Live progress while a download runs: watch <flag> <files> <bytes> <folder>...
+# Runs until its flag file is gone. Not killed: a killed one can run this
+# script's exit trap and delete $TMP while it's still needed.
 watch() {
-  local files="$1" bytes="$2" start="" began now
-  shift 2
+  local flag="$1" files="$2" bytes="$3" start="" began now
+  shift 3
   began="$(date +%s)"
-  while true; do
+  while [ -e "$flag" ]; do
     now="$(cd "$LOCAL_OUT" && eval "find $* $TOTALS" 2>/dev/null || true)"
+    [ -e "$flag" ] || break
     [ -n "$start" ] || start="${now#* }"
     awk -v now="$now" -v files="$files" -v bytes="$bytes" -v start="$start" \
       -v secs="$(($(date +%s) - began))" -v tag="$STATUS" 'BEGIN {
@@ -98,9 +101,8 @@ watch() {
     sleep 2
   done
 }
-WATCHER=""
-stop_watch() { [ -z "$WATCHER" ] || kill "$WATCHER" 2>/dev/null || true; WATCHER=""; }
-trap 'stop_watch; rm -rf "$TMP"' EXIT
+stop_watch() { rm -f "$TMP"/watching.*; }
+trap 'rm -rf "$TMP"' EXIT
 
 echo "$STATUS listing every photo on the site (about 40s)"
 $SSH "$REMOTE" "cd '$REMOTE_DIR/data/out' && $LIST" > "$TMP/server"
@@ -122,8 +124,9 @@ missing() {
 missing > "$TMP/todo"
 COUNT="$(wc -l < "$TMP/todo" | tr -d ' ')"
 if [ "$COUNT" -gt 0 ]; then
-  watch $(awk '{ b += $1 } END { printf "%d %.0f", NR, b }' "$TMP/server") images thumbnails &
-  WATCHER=$!; disown
+  : > "$TMP/watching.files"
+  watch "$TMP/watching.files" $(awk '{ b += $1 } END { printf "%d %.0f", NR, b }' "$TMP/server") images thumbnails &
+  disown
   rsync -az --ignore-times -e "$SSH" --timeout=300 --files-from="$TMP/todo" "$REMOTE:$REMOTE_DIR/data/out/" "$LOCAL_OUT/"
   stop_watch
 fi
@@ -132,8 +135,9 @@ fi
 if [ "$LOCAL_GEN" = "none" ]; then
   mkdir -p "$LOCAL_OUT/db"
   echo "Photos done — downloading the database…"
-  watch $($SSH "$REMOTE" "cd '$REMOTE_DIR/data/out' && find db $TOTALS") db &
-  WATCHER=$!; disown
+  : > "$TMP/watching.db"
+  watch "$TMP/watching.db" $($SSH "$REMOTE" "cd '$REMOTE_DIR/data/out' && find db $TOTALS") db &
+  disown
   rsync -az -e "$SSH" --timeout=300 --exclude images --exclude thumbnails "$REMOTE:$REMOTE_DIR/data/out/" "$LOCAL_OUT/"
   stop_watch
 fi

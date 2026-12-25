@@ -12,8 +12,8 @@ Everything runs natively through the one wizard, from the repo root:
 ./ingest-and-sync
 ```
 
-It installs dependencies on first run, walks first-time setup (tagging
-model, gallery password), then processes your photos and publishes the gallery.
+It installs dependencies on first run, asks a few questions with your last answers
+filled in, then processes your photos and publishes the gallery.
 The only Docker it touches is the **vision-server** (faces/dogs), which it brings
 up on demand — nothing else needs containers.
 
@@ -27,7 +27,7 @@ up on demand — nothing else needs containers.
 
 ## How it runs
 
-One straight line, with everything else under **Settings**:
+One straight line:
 
 1. **Download** — starts at launch, before any question: everything on your site that isn't on this computer, checked
    file by file, so photos already in the gallery are recognized and skipped.
@@ -37,7 +37,8 @@ One straight line, with everything else under **Settings**:
    repo root (nesting preserved — `2023/Italy/beach.jpg` → keywords `2023`,
    `Italy`). Original videos are only copied, and the copies are deleted once
    published. Files dropped into that folder by hand are offered on the next start.
-3. **Check** — the tagging model and the detection service.
+3. **Check** — asks where tagging runs, then tries your site, tagging, and face and
+   dog detection for real before touching any files.
 4. **Process** — ingest → tag → faces/dogs → cluster. Tags/faces/dogs are saved
    per photo, so if it stops, the next start offers to **resume**.
 5. **Name faces** — in the labeling UI.
@@ -61,9 +62,6 @@ Lightroom's video export is currently broken, which is why videos come straight
 from the library, without any edits or trims made in Lightroom. The "since" date
 misses an older video added later, unless you set it back. iPhone Live Photo clips
 are skipped.
-
-**Start over** (wipe the database and reprocess everything from scratch — your
-photo files are kept) lives under **Settings**.
 
 ## Configuration
 
@@ -115,7 +113,7 @@ To offload them to a beefier box, run this on **that** machine:
 It starts Ollama (GPU) + the vision-server behind a single **token-protected
 gateway** on `:8443` (raw ports stay closed) and prints its address + token. Back
 on your main machine, enter those at the **"Where's the tagging model running?"**
-setup prompt.
+prompt.
 
 > The token crosses the LAN in cleartext (plain HTTP) — fine on a trusted network,
 > tunnel it (VPN/SSH) otherwise. Stop the server with Ctrl-C (or

@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -31,10 +30,9 @@ export const VIEWING_RE =
 export { expandHome };
 
 /** Case-insensitive tab completion for a partial path. Expands ~, completes
- * against entries of the deepest existing parent. Directories only by default
- * (set `includeFiles` for fields that take a file, e.g. a backup zip). A single
- * dir match gets a trailing slash, a single file match doesn't; multiple matches
- * fill the common prefix; no match leaves the input unchanged. */
+ * against entries of the deepest existing parent. Directories
+ * only. A single match gets a trailing slash; multiple matches fill the common
+ * prefix; no match leaves the input unchanged. */
 export function completePath(
   input: string,
   opts?: { includeFiles?: boolean },
@@ -124,7 +122,6 @@ export const STAGING_DIR = path.join(ROOT, 'pending-ingestion');
 const DATA_DIR = path.join(ROOT, 'data');
 const DEST_DIR = path.join(DATA_DIR, 'out');
 const INGEST_DB = path.join(DATA_DIR, 'ingest.sqlite');
-const SERVED_DB = path.join(DATA_DIR, 'served.sqlite');
 // Text-embedding model cache. Must match offline-processing's modelCacheDir()
 // (<DESTINATION_DIRECTORY>/../models/…) so the prefetch step and the server
 // share one copy instead of each downloading their own.
@@ -157,32 +154,6 @@ export function nukeEverything(): string[] {
   return removed;
 }
 
-// Keys the pipeline can't run without. An older-format .cli-cache may exist yet
-// lack these (they're written by the current writeConfigFiles) — checking only
-// for file existence let such a cache crash deep in the run (loadConfig's zod
-// parse) instead of failing the up-front setup gate.
-const REQUIRED_CLI_KEYS = ['DESTINATION_DIRECTORY', 'DATABASE_URL'];
-
-/** Setup is needed when a config file is missing OR is an older/partial format
- * lacking a required key — either way, run the (pre-filled) setup wizard. */
-export function needsSetup(): boolean {
-  if (!existsSync(CLI_CACHE) || !existsSync(BACKEND_ENV)) return true;
-  const cli = parseEnvFile(CLI_CACHE);
-  return REQUIRED_CLI_KEYS.some((k) => !cli[k]);
-}
-
-/** Count image files under `dir`, a few levels deep. */
-function countImages(dir: string, depth = 4): number {
-  let n = 0;
-  for (const e of listDir(dir)) {
-    if (e.isFile() && MEDIA_RE.test(e.name)) n++;
-    else if (e.isDirectory() && depth > 0) {
-      n += countImages(path.join(dir, e.name), depth - 1);
-    }
-  }
-  return n;
-}
-
 /** Name of the post-ingest archive subfolder (mirrors scan.ts). */
 const ARCHIVE_DIR_NAME = '_already_processed';
 
@@ -205,15 +176,6 @@ export function countStagingPhotos(depth = 6): number {
   return walk(STAGING_DIR, depth);
 }
 
-/** What a Create wipe would destroy, so the confirm can show its blast radius. */
-export function blastRadius(): { photos: number; originals: number } {
-  return {
-    photos: countImages(path.join(DEST_DIR, 'images')),
-    // Start over can only rebuild from the originals kept on this computer.
-    originals: countImages(STAGING_DIR, 20),
-  };
-}
-
 function parseEnvFile(p: string): Record<string, string> {
   const out: Record<string, string> = {};
   try {
@@ -229,7 +191,7 @@ function parseEnvFile(p: string): Record<string, string> {
 
 /** Current values from the config files, so setup can pre-fill them. */
 export function loadExistingValues(): Record<string, string> {
-  return { ...parseEnvFile(BACKEND_ENV), ...parseEnvFile(CLI_CACHE) };
+  return parseEnvFile(CLI_CACHE);
 }
 
 /** One-time fix for configs written under the old Docker model: the pipeline
@@ -262,6 +224,9 @@ export function migrateConfig(): boolean {
   }
   return changed;
 }
+
+const DEFAULT_MODEL_HOST = 'http://localhost:11434';
+const DEFAULT_MODEL = 'qwen3-vl:8b';
 
 const VISION_SERVER_HOST_LINE = 'VISION_SERVER_HOST=http://localhost:8090';
 
@@ -299,8 +264,8 @@ export const FIELDS: Field[] = [
   {
     key: 'MODEL_SERVER_HOST',
     label: 'Where’s the tagging model running?',
-    default: 'http://localhost:11434',
-    hint: 'Enter a URL. This computer: http://localhost:11434 (the default — I’ll start it for you). Another machine: run `./model-server` there first and paste the http:// address it prints (see offline-processing/README.md → “Run the models on another machine”).',
+    default: DEFAULT_MODEL_HOST,
+    hint: 'This computer: http://localhost:11434 (needs Ollama). Another one: run ./model-server there and enter the address it prints.',
     validate: async (host) => {
       if (!host) return 'Required.';
       // Catch a non-URL (e.g. someone typing a phrase from the hint) before the
@@ -352,7 +317,7 @@ export const FIELDS: Field[] = [
   {
     key: 'MODEL_SERVER_MODEL',
     label: 'Tagging model',
-    default: '',
+    default: DEFAULT_MODEL,
     completions: async (v) => {
       const host = (v.MODEL_SERVER_HOST || 'http://localhost:11434').replace(
         /\/+$/,
@@ -472,27 +437,6 @@ export const FIELDS: Field[] = [
       }
     },
   },
-  {
-    // Local Ollama only — a remote model server sets its own parallelism when
-    // ./model-server launches it on the other machine. Ollama serves this many
-    // tagging requests at once; higher is faster if the GPU/VRAM can take it,
-    // too high OOMs. Only applies when the CLI starts Ollama (an already-running
-    // Ollama keeps whatever it was launched with).
-    key: 'OLLAMA_NUM_PARALLEL',
-    label: 'Parallel tagging requests',
-    default: '1',
-    when: (v) =>
-      /localhost|127\.0\.0\.1|0\.0\.0\.0/.test(v.MODEL_SERVER_HOST ?? 'localhost'),
-    hint: 'How many images Ollama tags at once. Raise it if tagging is slow and the GPU has headroom; lower it if Ollama runs out of memory.',
-    validate: (val) =>
-      /^[1-9]\d*$/.test(val.trim()) ? null : 'Enter a whole number ≥ 1.',
-  },
-  {
-    key: 'APP_PASSWORD',
-    label: 'Gallery password',
-    secret: true,
-    hint: 'For the gallery served on this computer. Your site’s password is in .env on the server.',
-  },
 ];
 
 /** Field defs that apply given the values collected so far. */
@@ -500,54 +444,39 @@ export function applicableFields(values: Record<string, string>): Field[] {
   return FIELDS.filter((f) => !f.when || f.when(values));
 }
 
-/** Write .cli-cache (pipeline) and backend/.env (serving) from setup answers. */
-export function writeConfigFiles(v: Record<string, string>): {
-  cliCache: string;
-  backendEnv: string;
-} {
+/** Save where the models run. Everything else in .cli-cache has one right value. */
+export function writeConfigFiles(v: Record<string, string>): void {
   // A remote ./model-server gateway fronts BOTH the tagging LLM and the
   // vision-server (faces/dogs) on one token-protected URL, so point the vision
   // server at the same host+token. Local keeps the Docker vision-server on :8090.
-  const remote = !/localhost|127\.0\.0\.1|0\.0\.0\.0/.test(
-    v.MODEL_SERVER_HOST ?? 'localhost',
+  const host = v.MODEL_SERVER_HOST || DEFAULT_MODEL_HOST;
+  const remote = !/localhost|127\.0\.0\.1|0\.0\.0\.0/.test(host);
+  const token = remote ? v.MODEL_SERVER_API_KEY : '';
+  // How much local Ollama tags at once: kept if this computer already has one.
+  const parallel = loadExistingValues().OLLAMA_NUM_PARALLEL || '1';
+
+  writeFileSync(
+    CLI_CACHE,
+    `${[
+      `DESTINATION_DIRECTORY=${DEST_DIR}`,
+      `DATABASE_URL=${INGEST_DB}`,
+      `VISION_SERVER_HOST=${remote ? host : 'http://localhost:8090'}`,
+      token ? `VISION_SERVER_API_KEY=${token}` : '',
+      `MODEL_SERVER_HOST=${host}`,
+      `MODEL_SERVER_MODEL=${v.MODEL_SERVER_MODEL || DEFAULT_MODEL}`,
+      token ? `MODEL_SERVER_API_KEY=${token}` : '',
+      `OLLAMA_NUM_PARALLEL=${parallel}`,
+    ]
+      .filter(Boolean)
+      .join('\n')}\n`,
   );
-  const visionHost = remote ? v.MODEL_SERVER_HOST : 'http://localhost:8090';
+}
 
-  const cliCache = `${[
-    `DESTINATION_DIRECTORY=${DEST_DIR}`,
-    `DATABASE_URL=${INGEST_DB}`,
-    `VISION_SERVER_HOST=${visionHost}`,
-    remote && v.MODEL_SERVER_API_KEY
-      ? `VISION_SERVER_API_KEY=${v.MODEL_SERVER_API_KEY}`
-      : '',
-    `MODEL_SERVER_HOST=${v.MODEL_SERVER_HOST}`,
-    `MODEL_SERVER_MODEL=${v.MODEL_SERVER_MODEL ?? ''}`,
-    v.MODEL_SERVER_API_KEY ? `MODEL_SERVER_API_KEY=${v.MODEL_SERVER_API_KEY}` : '',
-    // Local Ollama parallelism (preflight passes it when it starts Ollama);
-    // omitted for a remote host, which manages its own.
-    v.OLLAMA_NUM_PARALLEL ? `OLLAMA_NUM_PARALLEL=${v.OLLAMA_NUM_PARALLEL}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n')}\n`;
-
-  // Serving on this computer only — the site has its own .env on the server.
-  const backendEnv = `${[
-    'PORT=8084',
-    'NODE_ENV=production',
-    `DATABASE_URL=${SERVED_DB}`,
-    `SESSION_SECRET=${randomBytes(32).toString('hex')}`,
-    `APP_PASSWORD=${v.APP_PASSWORD}`,
-    'CORS_ORIGIN=*',
-    `STORAGE_URL=file://${DEST_DIR}`,
-    `MODEL_CACHE_DIR=${MODEL_CACHE_DIR}`,
-  ]
-    .filter(Boolean)
-    .join('\n')}\n`;
-
-  writeFileSync(CLI_CACHE, cliCache);
-  writeFileSync(BACKEND_ENV, backendEnv);
-  // The staging inbox is a fixed location; create it so manual ingestion has a
-  // folder to drop photos into right after setup.
+/** First start on this computer (or an older, partial config): write defaults,
+ * so there's nothing to set up before the first question. */
+export function ensureConfig(): void {
   mkdirSync(STAGING_DIR, { recursive: true });
-  return { cliCache: CLI_CACHE, backendEnv: BACKEND_ENV };
+  const saved = loadExistingValues();
+  if (!saved.DESTINATION_DIRECTORY || !saved.DATABASE_URL)
+    writeConfigFiles(saved);
 }

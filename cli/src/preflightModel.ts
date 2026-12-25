@@ -82,14 +82,14 @@ async function main() {
     if (!isLocal(host)) {
       die(
         `Model server unreachable at ${host} (remote).`,
-        'Check ./model-server is still running there and the gateway token is right',
-        '(re-enter with ./ingest-and-sync --setup).',
+        'Check ./model-server is still running there and the token is right.',
       );
     }
     if (!ollamaInstalled()) {
       die(
-        'Ollama is not installed. Install it from https://ollama.com/download,',
-        'then re-run. (It only needs installing once.)',
+        'Tagging is set to run on this computer, but Ollama isn’t installed here.',
+        'Install it from https://ollama.com/download, or run ./model-server on',
+        'another computer and enter its address.',
       );
     }
     console.log(
@@ -130,7 +130,7 @@ async function main() {
     if (variants.length > 1) {
       die(
         `Multiple "${base(model)}" tags installed: ${variants.join(', ')}.`,
-        'Set MODEL_SERVER_MODEL to the exact one (./ingest-and-sync --setup).',
+        'Enter the exact one.',
       );
     }
     if (!isLocal(host)) {

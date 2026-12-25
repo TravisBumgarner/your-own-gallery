@@ -5,13 +5,11 @@ import { Box, Text, useApp, useInput } from 'ink';
 import SelectInput from 'ink-select-input';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  blastRadius,
   completePath,
   countStagingPhotos,
   expandHome,
-  needsSetup,
+  loadExistingValues,
 } from './configFiles.js';
-import { ConfigStep } from './ConfigStep.js';
 import { hasSavedDeployParams, loadDeployParams } from './deployParams.js';
 import { LabelStep } from './LabelStep.js';
 import { type Latest, latestInGallery } from './latestPhoto.js';
@@ -19,19 +17,16 @@ import { loadPrefs, savePrefs } from './prefs.js';
 import { Runner } from './Runner.js';
 import { type ExportScan, scanExport } from './scanExport.js';
 import { ServerSettings } from './ServerSettings.js';
-import { ServeStep } from './ServeStep.js';
 import { Setup } from './Setup.js';
 import {
   archiveStep,
-  clearStartOverMarker,
+  checkSteps,
   copyVideosStep,
   gallerySteps,
   importStep,
   processSteps,
   publishStep,
   pushStep,
-  type RunMode,
-  storageCheckStep,
   syncMediaStep,
 } from './steps.js';
 import { TextField } from './TextField.js';
@@ -43,23 +38,20 @@ import {
 } from './videoImport.js';
 
 type Screen =
-  | 'firstRun'
-  | 'setup'
   | 'download'
   | 'download-stopped'
   | 'start'
   | 'import'
   | 'videos-since'
   | 'import-confirm'
+  | 'tagging'
   | 'server'
+  | 'check'
+  | 'check-failed'
   | 'run-pre'
   | 'label'
   | 'run-post'
-  | 'done'
-  | 'settings'
-  | 'serve'
-  | 'config'
-  | 'create-confirm';
+  | 'done';
 
 /** Open a URL in the browser (best-effort; it's shown on screen anyway). */
 function openUrl(url: string): void {
@@ -81,26 +73,19 @@ function openUrl(url: string): void {
 
 const gigabytes = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
 
-/** One straight line: download the gallery → import a Lightroom export → check
- * everything → process → name faces → publish → clean up. An unfinished run is offered as "resume".
- * Everything else lives under Settings. */
-export function App({ forceSetup = false }: { forceSetup?: boolean }) {
+/** One straight line: download the gallery → pick what to import → say where
+ * tagging runs → check everything → process → name faces → publish → clean up.
+ * An unfinished run is offered as "resume". */
+export function App() {
   const { exit } = useApp();
   const prefs = useMemo(loadPrefs, []);
-  // --setup forces the wizard. With no config (fresh machine), offer a choice
-  // first — set up, or restore a backup — instead of forcing the wizard.
-  const [requested, setScreen] = useState<Screen>(
-    forceSetup ? 'setup' : needsSetup() ? 'firstRun' : 'start',
-  );
+  const [requested, setScreen] = useState<Screen>('start');
 
   // The run in progress, or one an earlier session left unfinished. Remembered
   // until it's published, so a failure or a closed laptop can be resumed.
-  const [unfinished, setUnfinished] = useState<RunMode | ''>(prefs.unfinished);
-  // Nothing else is offered until the whole gallery is here and verified. A
-  // half-done "start over" is the exception: it has wiped it on purpose.
-  const [galleryReady, setGalleryReady] = useState(
-    prefs.unfinished === 'create',
-  );
+  const [unfinished, setUnfinished] = useState(prefs.unfinished);
+  // Nothing else is offered until the whole gallery is here and verified.
+  const [galleryReady, setGalleryReady] = useState(false);
   const screen: Screen =
     requested === 'start' && !galleryReady
       ? hasSavedDeployParams()
@@ -112,8 +97,9 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
   const [importDir, setImportDir] = useState(
     prefs.importDir || expandHome('~/Dropbox/Pictures'),
   );
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState(prefs.importing);
   const [importDraft, setImportDraft] = useState('');
+  const [checkError, setCheckError] = useState('');
   const [scanning, setScanning] = useState(false);
   const [scan, setScan] = useState<ExportScan | null>(null);
   const [since, setSince] = useState('');
@@ -121,32 +107,22 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
   const [importError, setImportError] = useState<string | null>(null);
   // Lines the run wants you to see afterwards (e.g. really large videos).
   const [notes, setNotes] = useState<string[]>([]);
-  // Where setup/server/config return when they're done.
-  const [returnTo, setReturnTo] = useState<Screen>('start');
-  // First run opens straight on restore; Settings gets the full menu.
-  const [configInitial, setConfigInitial] = useState<'restore' | undefined>(
-    undefined,
-  );
-  const [blast, setBlast] = useState<ReturnType<typeof blastRadius> | null>(
-    null,
-  );
 
   useEffect(() => {
-    savePrefs({ importDir, unfinished });
-  }, [importDir, unfinished]);
+    savePrefs({ importDir, importing, unfinished });
+  }, [importDir, importing, unfinished]);
 
-  // Esc = go back one level. Delegated screens (setup/server/config) manage
-  // their own Esc; run/label/serve are live processes that don't take it.
+  // Esc = go back one level. Delegated screens (tagging/server) manage
+  // their own Esc; run/label are live processes that don't take it.
   useInput((_input, key) => {
     if (!key.escape) return;
     if (scanning) return;
-    if (screen === 'import' || screen === 'settings') setScreen('start');
+    if (screen === 'import') setScreen('start');
     else if (screen === 'videos-since') setScreen('import');
     else if (screen === 'import-confirm') setScreen('videos-since');
-    else if (screen === 'create-confirm') setScreen('settings');
+    else if (screen === 'check-failed') setScreen('start');
     else if (
       screen === 'start' ||
-      screen === 'firstRun' ||
       screen === 'download-stopped' ||
       screen === 'done'
     )
@@ -155,25 +131,25 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
 
   // Built when a run starts, so it uses the settings as they are then.
   // biome-ignore lint/correctness/useExhaustiveDependencies: rebuilt per screen on purpose
-  const { pre, post } = useMemo(
+  const { checks, pre, post } = useMemo(
     () => ({
-      pre: [
+      checks: checkSteps(),
+      pre: processSteps([
         ...(importing ? [importStep(importDir)] : []),
         // Whenever any are queued, so a stopped copy is finished on resume.
         ...(loadVideoCopies().length ? [copyVideosStep()] : []),
-        storageCheckStep(),
-        ...processSteps(unfinished || 'process'),
-      ],
+      ]),
       post: [publishStep(), syncMediaStep(), pushStep(), archiveStep()],
     }),
     [screen],
   );
 
-  const startRun = (mode: RunMode, fromImport = false) => {
+  const startRun = (fromImport = false) => {
     setNotes([]);
-    setUnfinished(mode);
-    setImporting(fromImport);
-    setScreen('run-pre');
+    setUnfinished(true);
+    // Still owed from an earlier attempt, if that one never got to it.
+    setImporting((owed) => owed || fromImport);
+    setScreen('tagging');
   };
 
   const chooseFolder = (raw: string) => {
@@ -214,8 +190,8 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
   };
 
   const finishRun = () => {
-    clearStartOverMarker();
-    setUnfinished('');
+    setUnfinished(false);
+    setImporting(false);
     setScreen('done');
   };
 
@@ -226,6 +202,14 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
   }, [screen]);
 
   const newPhotos = scan ? scan.added + scan.updated : 0;
+  const saved = loadExistingValues();
+  const taggingHost = saved.MODEL_SERVER_HOST ?? '';
+  const taggingOn = `${saved.MODEL_SERVER_MODEL} on ${
+    /localhost|127\.0\.0\.1|0\.0\.0\.0/.test(taggingHost)
+      ? 'this computer'
+      : taggingHost
+  }`;
+
   const waiting = screen === 'start' ? countStagingPhotos() : 0;
   const siteUrl = (loadDeployParams().DEPLOY_SITE_URL ?? '').trim();
 
@@ -235,37 +219,13 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
         📷 Your Own Gallery
       </Text>
 
-      {screen === 'firstRun' && (
-        <Box flexDirection="column">
-          <Text bold>Let's get set up.</Text>
-          <SelectInput
-            items={[
-              { label: 'Set up from scratch', value: 'setup' },
-              { label: 'Restore from a backup', value: 'config' },
-              { label: 'Quit', value: 'quit' },
-            ]}
-            onSelect={(item) => {
-              if (item.value === 'quit') {
-                exit();
-                return;
-              }
-              // First run lands on the home menu once done, either way.
-              setReturnTo('start');
-              // "Restore from a backup" → straight to the restore prompt, not
-              // the full backup/restore menu.
-              if (item.value === 'config') setConfigInitial('restore');
-              setScreen(item.value as Screen);
-            }}
-          />
-        </Box>
-      )}
-
-      {screen === 'setup' && (
+      {screen === 'tagging' && (
         <Setup
-          onComplete={() => setScreen(returnTo)}
-          // Cancel returns to where setup was opened from — unless there's still
-          // no usable config, in which case back to the first-run choice.
-          onCancel={() => setScreen(needsSetup() ? 'firstRun' : returnTo)}
+          onComplete={() => {
+            setCheckError('');
+            setScreen('check');
+          }}
+          onCancel={() => setScreen('start')}
         />
       )}
 
@@ -294,7 +254,7 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
           <SelectInput
             items={[
               { label: 'Continue the download', value: 'start' },
-              { label: 'Server settings (address, key…)', value: 'server' },
+              { label: 'Change the server address or key', value: 'server' },
               { label: 'Quit', value: 'quit' },
             ]}
             onSelect={(item) => {
@@ -302,7 +262,6 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
                 exit();
                 return;
               }
-              setReturnTo('start');
               setScreen(item.value as Screen);
             }}
           />
@@ -337,11 +296,10 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
                     ]
                   : []),
               { label: 'Yes — add new photos and videos', value: 'import' },
-              { label: 'Settings', value: 'settings' },
               { label: 'Quit', value: 'quit' },
             ]}
             onSelect={(item) => {
-              if (item.value === 'resume') startRun(unfinished || 'process');
+              if (item.value === 'resume') startRun();
               else if (item.value === 'quit') exit();
               else {
                 setImportDraft('');
@@ -424,7 +382,7 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
           <SelectInput
             items={[
               ...((newPhotos || videoScan.files.length) && videoScan.fits
-                ? [{ label: 'Yes — start processing', value: 'go' }]
+                ? [{ label: 'Yes', value: 'go' }]
                 : []),
               { label: '← Go back', value: 'back' },
             ]}
@@ -432,7 +390,7 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
               if (item.value === 'go') {
                 if (videoScan.files.length)
                   queueVideos(importDir, videoScan.files);
-                startRun(unfinished || 'process', newPhotos > 0);
+                startRun(newPhotos > 0);
               } else {
                 setScreen('videos-since');
               }
@@ -441,73 +399,35 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
         </Box>
       )}
 
-      {screen === 'create-confirm' && (
+      {screen === 'check' && (
         <Box flexDirection="column">
-          <Text color="red" bold>
-            ⚠ Start over reprocesses everything
+          <Text dimColor>
+            Making sure everything works first. Tagging runs with {taggingOn}.
           </Text>
-          <Text>
-            This wipes the database and reprocesses every photo from scratch
-            (tagging and detection re-run). Your photo files are kept. Videos have
-            to be imported from your library again.
-          </Text>
-          <Text color="yellow">
-            It can only rebuild from originals on this computer:{' '}
-            {blast?.originals.toLocaleString()} here, for a gallery of{' '}
-            {blast?.photos.toLocaleString()}. Anything missing disappears from your
-            site.
-          </Text>
-          <SelectInput
-            items={[
-              ...(blast?.originals
-                ? [{ label: 'Yes, start over', value: 'yes' }]
-                : []),
-              { label: '← No, go back', value: 'no' },
-            ]}
-            onSelect={(item) => {
-              if (item.value === 'yes') {
-                clearStartOverMarker();
-                startRun('create');
-              } else {
-                setScreen('settings');
-              }
+          <Runner
+            steps={checks}
+            onDone={() => setScreen('run-pre')}
+            onStop={() => setScreen('start')}
+            onFail={(output) => {
+              setCheckError(output);
+              setScreen('check-failed');
             }}
           />
         </Box>
       )}
 
-      {screen === 'settings' && (
+      {screen === 'check-failed' && (
         <Box flexDirection="column">
-          <Text bold>Settings</Text>
+          <Text color="yellow">Not ready yet, so nothing was started.</Text>
+          <Text color="red">{checkError}</Text>
+          <Text dimColor>Tagging is set to run with {taggingOn}.</Text>
           <SelectInput
             items={[
-              { label: 'Edit settings (tagging server, model, password)', value: 'edit' },
-              { label: 'Back up / restore (settings + gallery)', value: 'config' },
-              { label: 'Server settings (address, key…)', value: 'server' },
-              { label: 'Preview the gallery on this computer', value: 'serve' },
-              { label: 'Start over (wipe & reprocess everything)', value: 'start-over' },
-              { label: '← Back', value: 'back' },
+              { label: 'Change where tagging runs', value: 'tagging' },
+              { label: 'Try again', value: 'check' },
+              { label: '← Back to the menu', value: 'start' },
             ]}
-            onSelect={(item) => {
-              if (item.value === 'edit') {
-                setReturnTo('settings');
-                setScreen('setup');
-              } else if (item.value === 'config') {
-                setConfigInitial(undefined); // full backup/restore menu
-                setReturnTo('settings');
-                setScreen('config');
-              } else if (item.value === 'server') {
-                setReturnTo('settings');
-                setScreen('server');
-              } else if (item.value === 'serve') {
-                setScreen('serve');
-              } else if (item.value === 'start-over') {
-                setBlast(blastRadius());
-                setScreen('create-confirm');
-              } else {
-                setScreen('start');
-              }
-            }}
+            onSelect={(item) => setScreen(item.value as Screen)}
           />
         </Box>
       )}
@@ -564,23 +484,10 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
         </Box>
       )}
 
-      {screen === 'serve' && <ServeStep onDone={() => exit()} />}
-
       {screen === 'server' && (
         <ServerSettings
-          onDone={() => setScreen(returnTo)}
-          onBack={() =>
-            returnTo === 'settings'
-              ? setScreen('settings')
-              : setScreen('download-stopped')
-          }
-        />
-      )}
-
-      {screen === 'config' && (
-        <ConfigStep
-          initial={configInitial}
-          onDone={() => setScreen(needsSetup() ? 'firstRun' : returnTo)}
+          onDone={() => setScreen('start')}
+          onBack={() => setScreen('download-stopped')}
         />
       )}
     </Box>

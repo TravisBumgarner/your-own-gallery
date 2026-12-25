@@ -1,4 +1,3 @@
-import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadDeployParams } from './deployParams.js';
@@ -8,8 +7,6 @@ export const ROOT = path.resolve(
   '../..',
 );
 export const OP_DIR = path.join(ROOT, 'offline-processing');
-export const FRONTEND_DIR = path.join(ROOT, 'frontend');
-export const BACKEND_DIR = path.join(ROOT, 'backend');
 
 export interface Spec {
   cmd: string;
@@ -73,20 +70,6 @@ export function pushStep(): Step {
   return serverScript('push', 'Upload to your site', ['deploy/push.sh']);
 }
 
-/** Written by clear-local-db once a "start over" has wiped, so resuming one
- * carries on instead of wiping again. */
-const START_OVER_MARKER = path.join(ROOT, 'data', '.start-over');
-
-export function clearStartOverMarker(): void {
-  rmSync(START_OVER_MARKER, { force: true });
-}
-
-/** The two ways to run the pipeline:
- *   process — ingest whatever's new in staging, then (re)run compute. Resumable:
- *             re-running picks up new photos and finishes anything unfinished.
- *   create  — wipe, then re-ingest the whole library (incl. the archive) + recompute. */
-export type RunMode = 'process' | 'create';
-
 /** Move photos from an import-from folder into the staging inbox. */
 export function importStep(importDir: string): Step {
   return {
@@ -113,7 +96,7 @@ export function copyVideosStep(): Step {
   };
 }
 
-/** Move processed originals out of staging into _already_processed (add/create). */
+/** Move processed originals out of staging into _already_processed. */
 export function archiveStep(): Step {
   return {
     id: 'archive',
@@ -122,20 +105,6 @@ export function archiveStep(): Step {
       cmd: 'npx',
       args: ['tsx', path.join(ROOT, 'cli/src/archivePhotos.ts')],
       cwd: ROOT,
-    },
-  };
-}
-
-/** Ingest the staging library. Start over also re-ingests the archive. */
-function ingestStep(mode: RunMode): Step {
-  return {
-    id: 'ingest',
-    label: 'Ingest photos',
-    spec: {
-      cmd: 'npm',
-      args: ['run', 'ingest'],
-      cwd: OP_DIR,
-      ...(mode === 'create' ? { env: { INGEST_INCLUDE_ARCHIVE: '1' } } : {}),
     },
   };
 }
@@ -149,25 +118,30 @@ export function gallerySteps(): Step[] {
   ];
 }
 
-/** The full compute pipeline — always tag + faces + dogs (no per-task picking). */
-export function processSteps(mode: RunMode): Step[] {
-  const steps: Step[] = [];
-  // Up-front readiness — fail here, before the hours-long work.
-  steps.push(preflightModelStep());
-  steps.push(visionServerStep());
+/** Everything the run depends on, tried for real before any file is touched. */
+export function checkSteps(): Step[] {
+  return [
+    task('check-storage', 'Check storage'),
+    preflightModelStep(),
+    visionServerStep(),
+    task('check-models', 'Test tagging and detection'),
+  ];
+}
 
+/** The full compute pipeline — always tag + faces + dogs (no per-task picking).
+ * `bringIn` are the steps that fill the staging inbox, run once the database and
+ * search model are known to be fine. */
+export function processSteps(bringIn: Step[]): Step[] {
+  const steps: Step[] = [];
   // Seed the working DB from the published backup if missing (fresh machine that
-  // pulled data/out). Skipped on "start over", which recomputes from scratch.
-  if (mode !== 'create') {
-    steps.push(task('restore', 'Restore database from backup'));
-  }
+  // pulled data/out).
+  steps.push(task('restore', 'Restore database from backup'));
   steps.push(task('migrate', 'Prepare database')); // idempotent
   steps.push(task('prefetch-embedder', 'Preparing search'));
-  if (mode === 'create' && !existsSync(START_OVER_MARKER))
-    steps.push(task('clear-local-db', 'Wipe local data'));
+  steps.push(...bringIn);
   // Always ingest: a no-op when staging is empty (dedup by content hash), so it
   // safely picks up new photos and resumes after an interruption.
-  steps.push(ingestStep(mode));
+  steps.push(task('ingest', 'Ingest photos'));
   steps.push(task('tag', 'Tagging photos'));
   steps.push(task('detect-faces', 'Detect faces'));
   steps.push(task('cluster-faces', 'Cluster faces'));
@@ -175,11 +149,6 @@ export function processSteps(mode: RunMode): Step[] {
   steps.push(task('cluster-dogs', 'Cluster dogs'));
   steps.push(task('reapply-labels', 'Restoring your labels'));
   return steps;
-}
-
-/** Up-front check that STORAGE_URL is reachable + writable, so it fails fast. */
-export function storageCheckStep(): Step {
-  return task('check-storage', 'Check storage');
 }
 
 /** Publish runs after labeling so newly-named clusters are included. */

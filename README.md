@@ -37,15 +37,14 @@ cd your-own-gallery
 ./ingest-and-sync
 ```
 
-That's it. The first run walks setup (tagging model, gallery password) and saves your answers; re-runs remember them. Then point it at a Lightroom export: it checks your setup, processes the photos, lets you name faces, and publishes them to your site. If it stops partway, run it again and choose resume. The browsable output (read-only DB + images + thumbnails) lands in `data/`.
+That's it. Point it at your pictures folder and say where tagging runs (your last answers are filled in): it checks everything works, processes the photos, lets you name faces, and publishes them to your site. If it stops partway, run it again and choose resume. The browsable output (read-only DB + images + thumbnails) lands in `data/`.
 
 > Windows: run `pwsh ./ingest-and-sync.ps1` instead of the shell script.
 
 ## Configuration
 
-`./ingest-and-sync` writes both config files for you — `offline-processing/.cli-cache`
-(pipeline) and `backend/.env` (serving). You don't edit them by hand. For the
-server's own `.env` see **[`deploy/README.md`](deploy/README.md)**.
+`./ingest-and-sync` remembers your answers in `offline-processing/.cli-cache`; you
+don't edit it by hand. For the server's own `.env` see **[`deploy/README.md`](deploy/README.md)**.
 
 ## Ingestion
 

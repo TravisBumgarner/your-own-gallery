@@ -1,7 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { RunMode } from './steps.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PREFS = path.join(ROOT, '.orchestrator-prefs.json');
@@ -10,19 +9,24 @@ const PREFS = path.join(ROOT, '.orchestrator-prefs.json');
 export interface Prefs {
   /** Pictures folder: Lightroom's exports and the original videos. */
   importDir: string;
-  /** The run that was started but hasn't been published yet, if any. */
-  unfinished: RunMode | '';
+  /** That run also has photos to bring in from importDir. */
+  importing: boolean;
+  /** A run was started but hasn't been published yet. */
+  unfinished: boolean;
 }
 
 const DEFAULTS: Prefs = {
   importDir: '',
-  unfinished: '',
+  importing: false,
+  unfinished: false,
 };
 
 export function loadPrefs(): Prefs {
   try {
     if (existsSync(PREFS)) {
-      return { ...DEFAULTS, ...JSON.parse(readFileSync(PREFS, 'utf8')) };
+      const saved = { ...DEFAULTS, ...JSON.parse(readFileSync(PREFS, 'utf8')) };
+      // Older versions saved the kind of run here instead.
+      return { ...saved, unfinished: Boolean(saved.unfinished) };
     }
   } catch {
     // corrupt/unreadable → fall back to defaults

@@ -39,7 +39,7 @@ function loadConfig(): Config {
       console.error(`   ${issue.path.join('.') || '(config)'}: ${issue.message}`);
     }
     console.error(
-      '  Fix backend/.env (or re-run ./ingest-and-sync --setup), then restart.',
+      '  Fix backend/.env, then restart.',
     );
     process.exit(1);
   }
