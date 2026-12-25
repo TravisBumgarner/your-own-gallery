@@ -7,7 +7,6 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   blastRadius,
   completePath,
-  countLightroomExports,
   countStagingPhotos,
   expandHome,
   needsSetup,
@@ -50,10 +49,8 @@ type Screen =
   | 'download-stopped'
   | 'start'
   | 'import'
-  | 'import-confirm'
-  | 'videos'
   | 'videos-since'
-  | 'videos-confirm'
+  | 'import-confirm'
   | 'server'
   | 'run-pre'
   | 'label'
@@ -112,14 +109,13 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
       : requested;
   const [downloadError, setDownloadError] = useState('');
   const downloadSteps = useMemo(() => gallerySteps(), []);
-  const [importDir, setImportDir] = useState(prefs.importDir);
+  const [importDir, setImportDir] = useState(
+    prefs.importDir || expandHome('~/Dropbox/Pictures'),
+  );
   const [importing, setImporting] = useState(false);
   const [importDraft, setImportDraft] = useState('');
   const [scanning, setScanning] = useState(false);
   const [scan, setScan] = useState<ExportScan | null>(null);
-  const [videoDir, setVideoDir] = useState(
-    prefs.videoDir || expandHome('~/Dropbox/Pictures'),
-  );
   const [since, setSince] = useState('');
   const [videoScan, setVideoScan] = useState<VideoScan | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
@@ -136,19 +132,17 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
   );
 
   useEffect(() => {
-    savePrefs({ importDir, videoDir, unfinished });
-  }, [importDir, videoDir, unfinished]);
+    savePrefs({ importDir, unfinished });
+  }, [importDir, unfinished]);
 
   // Esc = go back one level. Delegated screens (setup/server/config) manage
   // their own Esc; run/label/serve are live processes that don't take it.
   useInput((_input, key) => {
     if (!key.escape) return;
     if (scanning) return;
-    if (screen === 'import' || screen === 'videos' || screen === 'settings')
-      setScreen('start');
-    else if (screen === 'videos-since') setScreen('videos');
-    else if (screen === 'videos-confirm') setScreen('videos-since');
-    else if (screen === 'import-confirm') setScreen('import');
+    if (screen === 'import' || screen === 'settings') setScreen('start');
+    else if (screen === 'videos-since') setScreen('import');
+    else if (screen === 'import-confirm') setScreen('videos-since');
     else if (screen === 'create-confirm') setScreen('settings');
     else if (
       screen === 'start' ||
@@ -182,34 +176,20 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
     setScreen('run-pre');
   };
 
-  // Look before importing: count what's new, then ask.
-  const checkImport = async (raw: string) => {
-    if (scanning) return;
+  const chooseFolder = (raw: string) => {
     const dir = expandHome((raw.trim() || importDir).trim());
     if (!dir || !existsSync(dir)) {
       setImportError('That folder doesn’t exist.');
       return;
     }
-    if (countLightroomExports(dir) === 0) {
-      setImportError(
-        'No exported photos there — export with the “To Mobile Photo Gallery” preset first.',
-      );
-      return;
-    }
     setImportError(null);
     setImportDir(dir);
-    setScanning(true);
-    try {
-      setScan(await scanExport(dir));
-      setScreen('import-confirm');
-    } catch (err) {
-      setImportError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setScanning(false);
-    }
+    setSince(latest?.videoDay ?? '');
+    setScreen('videos-since');
   };
 
-  const checkVideos = async (raw: string) => {
+  // Look before importing: count what's new, then ask.
+  const checkImport = async (raw: string) => {
     if (scanning) return;
     const day = raw.trim();
     if (day && !/^\d{4}-\d{2}-\d{2}$/.test(day)) {
@@ -219,8 +199,13 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
     setImportError(null);
     setScanning(true);
     try {
-      setVideoScan(await scanVideos(videoDir, day));
-      setScreen('videos-confirm');
+      const [photos, videos] = await Promise.all([
+        scanExport(importDir),
+        scanVideos(importDir, day),
+      ]);
+      setScan(photos);
+      setVideoScan(videos);
+      setScreen('import-confirm');
     } catch (err) {
       setImportError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -240,6 +225,7 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
     if (screen === 'start') latestInGallery().then(setLatest);
   }, [screen]);
 
+  const newPhotos = scan ? scan.added + scan.updated : 0;
   const waiting = screen === 'start' ? countStagingPhotos() : 0;
   const siteUrl = (loadDeployParams().DEPLOY_SITE_URL ?? '').trim();
 
@@ -331,7 +317,7 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
               where it stopped.
             </Text>
           ) : null}
-          <Text>What do you want to add?</Text>
+          <Text>Have you exported your photos from Lightroom?</Text>
           {latest?.photo ? (
             <Text dimColor>Most recent photo imported: {latest.photo}</Text>
           ) : null}
@@ -350,8 +336,7 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
                       },
                     ]
                   : []),
-              { label: 'Import photos exported from Lightroom', value: 'import' },
-              { label: 'Import videos from my library', value: 'videos' },
+              { label: 'Yes — add new photos and videos', value: 'import' },
               { label: 'Settings', value: 'settings' },
               { label: 'Quit', value: 'quit' },
             ]}
@@ -371,78 +356,13 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
       {screen === 'import' && (
         <Box flexDirection="column">
           <Box>
-            <Text>Export folder: </Text>
+            <Text>Pictures folder: </Text>
             <TextField
               value={importDraft}
               onChange={setImportDraft}
               onTab={completePath}
-              onSubmit={checkImport}
-              placeholder={importDir || undefined}
-            />
-          </Box>
-          {scanning ? (
-            <Text color="cyan">  Comparing with your gallery…</Text>
-          ) : null}
-          {importError ? <Text color="red">  ✖ {importError}</Text> : null}
-          <Text dimColor>
-            {'  '}Tab completes paths · Esc to go back
-          </Text>
-        </Box>
-      )}
-
-      {screen === 'import-confirm' && scan && (
-        <Box flexDirection="column">
-          <Text>
-            <Text bold>{scan.added.toLocaleString()} new</Text>
-            {' · '}
-            {scan.duplicates.toLocaleString()} duplicates (will be skipped)
-            {scan.updated
-              ? ` · ${scan.updated.toLocaleString()} changed (will replace the existing photo)`
-              : ''}
-          </Text>
-          <Text>
-            {scan.added + scan.updated ? 'Continue?' : 'Nothing new to import.'}
-          </Text>
-          <SelectInput
-            items={[
-              ...(scan.added + scan.updated
-                ? [{ label: 'Yes — start processing', value: 'go' }]
-                : []),
-              { label: '← Pick another folder', value: 'back' },
-            ]}
-            onSelect={(item) =>
-              item.value === 'go'
-                ? startRun(unfinished || 'process', true)
-                : setScreen('import')
-            }
-          />
-        </Box>
-      )}
-
-      {screen === 'videos' && (
-        <Box flexDirection="column">
-          <Text color="yellow">
-            Lightroom’s video export is currently broken, so videos are copied
-            straight from your library.
-          </Text>
-          <Box>
-            <Text>Library folder: </Text>
-            <TextField
-              value={importDraft}
-              onChange={setImportDraft}
-              onTab={completePath}
-              onSubmit={(raw) => {
-                const dir = expandHome((raw.trim() || videoDir).trim());
-                if (!existsSync(dir)) {
-                  setImportError('That folder doesn’t exist.');
-                  return;
-                }
-                setImportError(null);
-                setVideoDir(dir);
-                setSince(latest?.videoDay ?? '');
-                setScreen('videos-since');
-              }}
-              placeholder={videoDir}
+              onSubmit={chooseFolder}
+              placeholder={importDir}
             />
           </Box>
           {importError ? <Text color="red">  ✖ {importError}</Text> : null}
@@ -454,17 +374,21 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
 
       {screen === 'videos-since' && (
         <Box flexDirection="column">
+          <Text color="yellow">
+            Lightroom’s video export is currently broken, so videos are copied
+            straight from this folder.
+          </Text>
           <Box>
             <Text>Import videos since: </Text>
             <TextField
               value={since}
               onChange={setSince}
-              onSubmit={checkVideos}
+              onSubmit={checkImport}
               placeholder="all of them"
             />
           </Box>
           {scanning ? (
-            <Text color="cyan">  Looking through your library…</Text>
+            <Text color="cyan">  Comparing with your gallery…</Text>
           ) : null}
           {importError ? <Text color="red">  ✖ {importError}</Text> : null}
           <Text dimColor>
@@ -473,13 +397,21 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
         </Box>
       )}
 
-      {screen === 'videos-confirm' && videoScan && (
+      {screen === 'import-confirm' && scan && videoScan && (
         <Box flexDirection="column">
           <Text>
+            Photos: <Text bold>{scan.added.toLocaleString()} new</Text>
+            {` · ${scan.duplicates.toLocaleString()} duplicates (will be skipped)`}
+            {scan.updated
+              ? ` · ${scan.updated.toLocaleString()} changed (will replace the existing photo)`
+              : ''}
+          </Text>
+          <Text>
+            Videos:{' '}
             <Text bold>{videoScan.files.length.toLocaleString()} new</Text>
             {` · ${videoScan.duplicates.toLocaleString()} duplicates (will be skipped) · ${gigabytes(videoScan.bytes)} (${gigabytes(videoScan.free)} free on this computer)`}
           </Text>
-          {videoScan.files.length === 0 ? (
+          {!newPhotos && !videoScan.files.length ? (
             <Text>Nothing new to import.</Text>
           ) : videoScan.fits ? (
             <Text>Continue?</Text>
@@ -490,15 +422,16 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
           )}
           <SelectInput
             items={[
-              ...(videoScan.files.length && videoScan.fits
+              ...((newPhotos || videoScan.files.length) && videoScan.fits
                 ? [{ label: 'Yes — start processing', value: 'go' }]
                 : []),
-              { label: '← Change the date', value: 'back' },
+              { label: '← Go back', value: 'back' },
             ]}
             onSelect={(item) => {
               if (item.value === 'go') {
-                queueVideos(videoDir, videoScan.files);
-                startRun(unfinished || 'process');
+                if (videoScan.files.length)
+                  queueVideos(importDir, videoScan.files);
+                startRun(unfinished || 'process', newPhotos > 0);
               } else {
                 setScreen('videos-since');
               }

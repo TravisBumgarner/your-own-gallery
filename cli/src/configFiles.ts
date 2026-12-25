@@ -20,7 +20,9 @@ export const SUPPORTED_IMAGE_FORMATS = 'JPG, PNG, GIF, BMP, TIFF, WebP';
 // The "To Mobile Photo Gallery" preset renames every export to this suffix.
 // Exported so the Lightroom import step moves ONLY preset exports (not any
 // stray originals/sidecars that happen to share the folder).
-export const VIEWING_RE = /_exported_for_viewing_locally\.[^.]+$/i;
+// Photos only: videos come from the originals instead.
+export const VIEWING_RE =
+  /_exported_for_viewing_locally\.(jpe?g|png|gif|bmp|tiff?|webp)$/i;
 
 // Single shared implementation (see shared/src/path.ts); re-exported so existing
 // `import { expandHome } from './configFiles.js'` call sites keep working. The
@@ -201,18 +203,6 @@ export function countStagingPhotos(depth = 6): number {
     return n;
   };
   return walk(STAGING_DIR, depth);
-}
-
-/** Count exported viewing copies (*_exported_for_viewing_locally.*) anywhere
- * under `dir` — the dry test that the Lightroom export worked. Unbounded depth
- * to match prepareLightroom's recursive walk (which moves at any depth). */
-export function countLightroomExports(dir: string): number {
-  let n = 0;
-  for (const e of listDir(dir)) {
-    if (e.isFile() && VIEWING_RE.test(e.name)) n++;
-    else if (e.isDirectory()) n += countLightroomExports(path.join(dir, e.name));
-  }
-  return n;
 }
 
 /** What a Create wipe would destroy, so the confirm can show its blast radius. */

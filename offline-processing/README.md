@@ -31,13 +31,12 @@ One straight line, with everything else under **Settings**:
 
 1. **Download** — starts at launch, before any question: everything on your site that isn't on this computer, checked
    file by file, so photos already in the gallery are recognized and skipped.
-2. **Import** — point it at your Lightroom export folder; photos move into
-   `pending-ingestion/` at the repo root (nesting preserved —
-   `2023/Italy/beach.jpg` → keywords `2023`, `Italy`). Photos dropped into that
-   folder by hand are offered on the next start. **Videos** are a separate choice:
-   point it at your photo library and a "since" date (the latest video in the
-   gallery by default), and matching videos are copied in. The library itself is
-   only read, and the copies are deleted once published.
+2. **Import** — point it at your pictures folder and give a "since" date for
+   videos (the latest video in the gallery by default). It counts what's new and
+   asks before starting. Lightroom exports move into `pending-ingestion/` at the
+   repo root (nesting preserved — `2023/Italy/beach.jpg` → keywords `2023`,
+   `Italy`). Original videos are only copied, and the copies are deleted once
+   published. Files dropped into that folder by hand are offered on the next start.
 3. **Check** — the tagging model and the detection service.
 4. **Process** — ingest → tag → faces/dogs → cluster. Tags/faces/dogs are saved
    per photo, so if it stops, the next start offers to **resume**.
