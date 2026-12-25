@@ -10,12 +10,15 @@ const PREFS = path.join(ROOT, '.orchestrator-prefs.json');
 export interface Prefs {
   /** Last import-from folder (Add mode). */
   importDir: string;
+  /** Photo library videos are copied from. */
+  videoDir: string;
   /** The run that was started but hasn't been published yet, if any. */
   unfinished: RunMode | '';
 }
 
 const DEFAULTS: Prefs = {
   importDir: '',
+  videoDir: '',
   unfinished: '',
 };
 

@@ -4,10 +4,12 @@ import {
   mkdirSync,
   readdirSync,
   renameSync,
+  statSync,
   unlinkSync,
 } from 'node:fs';
 import path from 'node:path';
 import { STAGING_DIR } from './configFiles.js';
+import { clearVideoCopies, loadVideoCopies } from './videoImport.js';
 
 // After ingest, move the originals out of the staging inbox into its
 // _already_processed/ archive (so staging stays an inbox and they're not
@@ -50,7 +52,22 @@ function moveFile(from: string, to: string): void {
   }
 }
 
+/** Videos copied from the library are deleted instead: the original is still
+ * there. If it isn't, the copy is kept and archived like everything else. */
+function removeVideoCopies(): void {
+  let removed = 0;
+  for (const { from, to } of loadVideoCopies()) {
+    if (!existsSync(to) || !existsSync(from)) continue;
+    if (statSync(from).size !== statSync(to).size) continue;
+    unlinkSync(to);
+    removed++;
+  }
+  clearVideoCopies();
+  if (removed) console.log(`Removed ${removed} video copies`);
+}
+
 function main() {
+  removeVideoCopies();
   const staging = STAGING_DIR;
   if (!existsSync(staging)) {
     console.log('No staging folder — nothing to archive.');

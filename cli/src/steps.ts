@@ -100,6 +100,19 @@ export function importStep(importDir: string): Step {
   };
 }
 
+/** Copy videos queued from the photo library into the staging inbox. */
+export function copyVideosStep(): Step {
+  return {
+    id: 'copy-videos',
+    label: 'Copy videos from your library',
+    spec: {
+      cmd: 'npx',
+      args: ['tsx', path.join(ROOT, 'cli/src/copyVideos.ts')],
+      cwd: ROOT,
+    },
+  };
+}
+
 /** Move processed originals out of staging into _already_processed (add/create). */
 export function archiveStep(): Step {
   return {

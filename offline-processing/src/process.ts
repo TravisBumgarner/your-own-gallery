@@ -155,6 +155,8 @@ export async function processVideo(
 
   const source = await probeVideo(videoPath);
   const exifData = await extractExifData(videoPath);
+  // No date inside the video: go by the file's own.
+  exifData.dateCaptured ??= (await fs.stat(videoPath)).mtime;
   const uuid = generateUUID(
     path.relative(sourceDir, videoPath),
     exifData.dateCaptured,

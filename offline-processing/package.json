@@ -5,6 +5,7 @@
   "scripts": {
     "label": "tsx src/label-app/server.ts",
     "ingest": "tsx src/index.ts",
+    "scan-videos": "tsx src/scan-videos.ts",
     "scan-export": "tsx src/scan-export.ts",
     "prefetch-embedder": "tsx src/prefetch-embedder.ts",
     "tag": "tsx src/tag.ts",
@@ -37,7 +38,7 @@
   "devDependencies": {
     "@types/express": "^4.17.21",
     "@types/node": "^24.0.0",
-    "better-sqlite3": "^11.7.0",
+    "better-sqlite3": "^12.11.1",
     "tsx": "^4.7.0",
     "typescript": "^5.3.3"
   }

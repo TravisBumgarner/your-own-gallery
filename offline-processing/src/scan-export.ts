@@ -1,9 +1,9 @@
-import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { imagesDir, loadConfig } from '@/config.js';
 import { endExiftool, extractExifData } from '@/exif.js';
+import { galleryDbFile } from '@/gallery-db.js';
 import { hashFile } from '@/hash.js';
 import { generateUUID } from '@/process.js';
 import { isVideoFile, scanDirectory } from '@/scan.js';
@@ -29,11 +29,7 @@ async function main() {
   const dir = path.resolve(process.argv[2] ?? '');
   const files = (await scanDirectory(dir)).filter((f) => EXPORT_RE.test(f));
 
-  // The working DB, or the downloaded one before the first run restores it.
-  const dbFile = [
-    path.resolve(config.DATABASE_URL ?? ''),
-    path.resolve(config.DESTINATION_DIRECTORY, 'db', 'ingest.sqlite'),
-  ].find((f) => existsSync(f));
+  const dbFile = galleryDbFile(config);
   let rows: { uuid: string; hash: string | null; file: string }[] = [];
   if (dbFile) {
     const db = new Database(dbFile, { readonly: true });

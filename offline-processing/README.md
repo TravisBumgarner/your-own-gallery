@@ -34,7 +34,10 @@ One straight line, with everything else under **Settings**:
 2. **Import** — point it at your Lightroom export folder; photos move into
    `pending-ingestion/` at the repo root (nesting preserved —
    `2023/Italy/beach.jpg` → keywords `2023`, `Italy`). Photos dropped into that
-   folder by hand are offered on the next start.
+   folder by hand are offered on the next start. **Videos** are a separate choice:
+   point it at your photo library and a "since" date (the latest video in the
+   gallery by default), and matching videos are copied in. The library itself is
+   only read, and the copies are deleted once published.
 3. **Check** — the tagging model and the detection service.
 4. **Process** — ingest → tag → faces/dogs → cluster. Tags/faces/dogs are saved
    per photo, so if it stops, the next start offers to **resume**.
@@ -54,6 +57,11 @@ large ones are listed at the end of the run.
 `lightroom-export-presets/To Mobile Photo Gallery.lrtemplate`). It writes viewing
 copies named `<name>_exported_for_viewing_locally.jpg` — **do not change that
 suffix**. Export, then give `./ingest-and-sync` the export folder.
+
+Lightroom's video export is currently broken, which is why videos come straight
+from the library, without any edits or trims made in Lightroom. The "since" date
+misses an older video added later, unless you set it back. iPhone Live Photo clips
+are skipped.
 
 **Start over** (wipe the database and reprocess everything from scratch — your
 photo files are kept) lives under **Settings**.
