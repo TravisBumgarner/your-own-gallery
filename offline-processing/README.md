@@ -31,6 +31,7 @@ One straight line:
 
 1. **Download** — starts at launch, before any question: everything on your site that isn't on this computer, checked
    file by file, so photos already in the gallery are recognized and skipped.
+   After the first time it asks whether to check again.
 2. **Import** — point it at your pictures folder and give a "since" date for
    videos (the latest video in the gallery by default). It counts what's new and
    asks before starting. Lightroom exports move into `pending-ingestion/` at the

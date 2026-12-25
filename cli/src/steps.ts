@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadDeployParams } from './deployParams.js';
@@ -109,7 +110,17 @@ export function archiveStep(): Step {
   };
 }
 
-/** Runs at launch, before any question: the site is reachable and its whole
+/** When the gallery here was last checked against the site, or null if it never
+ * was (or hasn't finished downloading). */
+export function galleryCheckedAt(): number | null {
+  try {
+    return statSync(path.join(ROOT, 'data', '.gallery-verified')).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
+/** Runs at launch, unless it was done before and you skip it: the site is reachable and its whole
  * gallery is here, so ingest can tell new photos from ones it already has. */
 export function gallerySteps(): Step[] {
   return [
@@ -121,6 +132,11 @@ export function gallerySteps(): Step[] {
 /** Everything the run depends on, tried for real before any file is touched. */
 export function checkSteps(): Step[] {
   return [
+    serverScript('check-site', 'Check your site', [
+      'deploy/pull.sh',
+      '--check',
+      '--current',
+    ]),
     task('check-storage', 'Check storage'),
     preflightModelStep(),
     visionServerStep(),

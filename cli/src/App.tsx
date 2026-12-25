@@ -22,6 +22,7 @@ import {
   archiveStep,
   checkSteps,
   copyVideosStep,
+  galleryCheckedAt,
   gallerySteps,
   importStep,
   processSteps,
@@ -38,6 +39,7 @@ import {
 } from './videoImport.js';
 
 type Screen =
+  | 'download-ask'
   | 'download'
   | 'download-stopped'
   | 'start'
@@ -71,6 +73,15 @@ function openUrl(url: string): void {
   }
 }
 
+const ago = (when: number) => {
+  const minutes = Math.max(0, Math.round((Date.now() - when) / 60_000));
+  const say = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'} ago`;
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return say(minutes, 'minute');
+  if (minutes < 48 * 60) return say(Math.round(minutes / 60), 'hour');
+  return say(Math.round(minutes / 1440), 'day');
+};
+
 const gigabytes = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
 
 /** One straight line: download the gallery → pick what to import → say where
@@ -84,12 +95,17 @@ export function App() {
   // The run in progress, or one an earlier session left unfinished. Remembered
   // until it's published, so a failure or a closed laptop can be resumed.
   const [unfinished, setUnfinished] = useState(prefs.unfinished);
-  // Nothing else is offered until the whole gallery is here and verified.
+  // Nothing else is offered until the whole gallery is here and verified. Once
+  // it has been, checking again is up to you: it's slow and rarely finds much.
+  const checkedAt = useMemo(galleryCheckedAt, []);
+  const [recheck, setRecheck] = useState(checkedAt === null);
   const [galleryReady, setGalleryReady] = useState(false);
   const screen: Screen =
     requested === 'start' && !galleryReady
       ? hasSavedDeployParams()
-        ? 'download'
+        ? recheck
+          ? 'download'
+          : 'download-ask'
         : 'server'
       : requested;
   const [downloadError, setDownloadError] = useState('');
@@ -123,6 +139,7 @@ export function App() {
     else if (screen === 'check-failed') setScreen('start');
     else if (
       screen === 'start' ||
+      screen === 'download-ask' ||
       screen === 'download-stopped' ||
       screen === 'done'
     )
@@ -227,6 +244,25 @@ export function App() {
           }}
           onCancel={() => setScreen('start')}
         />
+      )}
+
+      {screen === 'download-ask' && checkedAt !== null && (
+        <Box flexDirection="column">
+          <Text>
+            Your gallery was last checked against your site {ago(checkedAt)}. Check
+            again?
+          </Text>
+          <SelectInput
+            items={[
+              { label: 'No, continue', value: 'no' },
+              { label: 'Yes (about a minute)', value: 'yes' },
+            ]}
+            onSelect={(item) => {
+              if (item.value === 'yes') setRecheck(true);
+              else setGalleryReady(true);
+            }}
+          />
+        </Box>
       )}
 
       {screen === 'download' && (

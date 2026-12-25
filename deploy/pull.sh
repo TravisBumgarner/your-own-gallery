@@ -3,6 +3,7 @@ set -euo pipefail
 
 # Get this computer ready to add photos to the live gallery:
 #   pull.sh --check   the server is reachable, has the app, and is writable
+#   pull.sh --check --current   also: the site has nothing newer than this computer
 #   pull.sh           download whatever is missing from the gallery (data/out),
 #                     then verify every photo and thumbnail against the server
 #
@@ -24,6 +25,8 @@ SSH_KEY="${DEPLOY_SSH_KEY:-}"; SSH_KEY="${SSH_KEY/#\~/$HOME}"
 KEYOPT=""; [ -n "$SSH_KEY" ] && KEYOPT="-i $SSH_KEY"
 SSH="ssh $KEYOPT -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new"
 LOCAL_OUT="$ROOT/data/out"
+# Its date is when the gallery here was last verified. The app reads it.
+VERIFIED="$ROOT/data/.gallery-verified"
 SUMMARY="@@PG_SUMMARY@@"
 STATUS="@@PG_STATUS@@"
 
@@ -35,6 +38,15 @@ if [ "${1:-}" = "--check" ]; then
   if ! $SSH "$REMOTE" "test -f '$REMOTE_DIR/dist/boot.js' && mkdir -p '$REMOTE_DIR/data/out' && test -w '$REMOTE_DIR/data/out'"; then
     echo "✖ The app isn't deployed at $REMOTE_DIR (merge to main), or data/out isn't writable."
     exit 1
+  fi
+  if [ "${2:-}" = "--current" ]; then
+    SERVER_GEN="$($SSH "$REMOTE" "cat '$REMOTE_DIR/data/out/db/fat-generation' 2>/dev/null || echo 0" | tr -d '[:space:]')"
+    LOCAL_GEN="$(cat "$LOCAL_OUT/db/fat-generation" 2>/dev/null || echo 0)"
+    if [ "$SERVER_GEN" -gt "$LOCAL_GEN" ]; then
+      echo "✖ The site has newer photos than this computer. Quit, start again, and"
+      echo "  say yes to checking the gallery."
+      exit 1
+    fi
   fi
   echo "$SUMMARY ready to publish to $REMOTE"
   exit 0
@@ -124,6 +136,7 @@ missing() {
 missing > "$TMP/todo"
 COUNT="$(wc -l < "$TMP/todo" | tr -d ' ')"
 if [ "$COUNT" -gt 0 ]; then
+  rm -f "$VERIFIED"
   : > "$TMP/watching.files"
   watch "$TMP/watching.files" $(awk '{ b += $1 } END { printf "%d %.0f", NR, b }' "$TMP/server") images thumbnails &
   disown
@@ -149,4 +162,5 @@ if [ "$LEFT" -gt 0 ]; then
   echo "✖ $LEFT files are still missing or incomplete — run again to finish the download."
   exit 1
 fi
+touch "$VERIFIED"
 echo "$SUMMARY all $(wc -l < "$TMP/server" | tr -d ' ') files here ($COUNT downloaded)"
