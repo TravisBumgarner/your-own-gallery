@@ -29,13 +29,15 @@ export interface VideoInfo {
   /** Seconds. */
   duration: number;
   hdr: boolean;
+  /** Of the whole file, in Mbps. */
+  mbps: number;
 }
 
 export async function probeVideo(file: string): Promise<VideoInfo> {
   const { stdout } = await execFileP('ffprobe', [
     '-v', 'error',
     '-select_streams', 'v:0',
-    '-show_entries', 'stream=width,height,color_transfer:format=duration',
+    '-show_entries', 'stream=width,height,color_transfer:format=duration,bit_rate',
     '-of', 'json',
     file,
   ]);
@@ -46,19 +48,40 @@ export async function probeVideo(file: string): Promise<VideoInfo> {
     width: streams[0].width,
     height: streams[0].height,
     duration,
+    mbps: Number(format.bit_rate) / 1e6 || Number.POSITIVE_INFINITY,
     hdr: ['smpte2084', 'arib-std-b67'].includes(streams[0].color_transfer),
   };
 }
 
 /** Convert to an H.264 MP4 that plays everywhere, never larger than the
- * configured resolution. All metadata (location included) is dropped. */
+ * configured resolution. All metadata (location included) is dropped. Macs do it
+ * on their video chip, which is much faster; otherwise the CPU does it. */
 export async function transcodeVideo(
   input: string,
   output: string,
   info: VideoInfo,
   onProgress: (fraction: number) => void,
 ): Promise<void> {
-  const { shortEdge, crf, maxBitrateMbps } = settings.videos;
+  if (process.platform === 'darwin') {
+    try {
+      return await convert(input, output, info, onProgress, 'h264_videotoolbox');
+    } catch (err) {
+      console.log(`  The video chip couldn’t convert it, using the CPU: ${err}`);
+    }
+  }
+  await convert(input, output, info, onProgress, 'libx264');
+}
+
+async function convert(
+  input: string,
+  output: string,
+  info: VideoInfo,
+  onProgress: (fraction: number) => void,
+  encoder: 'h264_videotoolbox' | 'libx264',
+): Promise<void> {
+  const { shortEdge, maxBitrateMbps } = settings.videos;
+  // No point in spending more than the original did.
+  const kbps = Math.round(Math.min(maxBitrateMbps, info.mbps) * 1000);
   const longEdge = Math.round((shortEdge * 16) / 9);
   const filters = [
     // Square pixels first, then fit (either orientation) without enlarging.
@@ -76,13 +99,13 @@ export async function transcodeVideo(
 
   const args = [
     '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
+    ...(encoder === 'libx264' ? [] : ['-hwaccel', 'videotoolbox']),
     '-i', input,
     '-map', '0:v:0', '-map', '0:a:0?',
     '-map_metadata', '-1', '-map_chapters', '-1',
     '-vf', filters.join(','),
     '-fpsmax', '60',
-    '-c:v', 'libx264', '-preset', 'medium', '-crf', String(crf),
-    '-maxrate', `${maxBitrateMbps}M`, '-bufsize', `${maxBitrateMbps * 2}M`,
+    '-c:v', encoder, '-b:v', `${kbps}k`,
     '-c:a', 'aac', '-b:a', '128k', '-ac', '2',
     // Index at the front, so it starts playing before it has fully loaded.
     '-movflags', '+faststart',

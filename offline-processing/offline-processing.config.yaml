@@ -14,9 +14,8 @@ images:
     componentsY: 3        # blurhash detail down, 1-9
 
 videos:
-  shortEdge: 1080         # re-encoded to H.264 at most this tall (1080 = 1080p); never enlarged
-  crf: 23                 # quality: lower = better and bigger (18-28 is sensible)
-  maxBitrateMbps: 6       # size ceiling: 6 Mbps is about 45 MB a minute
+  shortEdge: 720          # re-encoded to H.264 at most this tall (720 = 720p); never enlarged
+  maxBitrateMbps: 3       # size: 3 Mbps is about 23 MB a minute
   largeFileMb: 100        # videos stored at this size or more are listed at the end
 
 ingest:

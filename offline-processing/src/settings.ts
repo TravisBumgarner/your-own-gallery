@@ -51,12 +51,10 @@ const settingsSchema = z
       .default({}),
     videos: z
       .object({
-        // Videos are re-encoded to H.264 at most this tall (1080 = 1080p).
-        shortEdge: z.number().int().positive().default(1080),
-        // Quality: lower = better and bigger (18-28 is sensible).
-        crf: z.number().int().min(0).max(51).default(23),
-        // Ceiling on size: 6 Mbps is about 45 MB a minute.
-        maxBitrateMbps: z.number().positive().default(6),
+        // Videos are re-encoded to H.264 at most this tall (720 = 720p).
+        shortEdge: z.number().int().positive().default(720),
+        // Size: 3 Mbps is about 23 MB a minute.
+        maxBitrateMbps: z.number().positive().default(3),
         // Videos stored at this size or more are listed at the end of a run.
         largeFileMb: z.number().positive().default(100),
       })

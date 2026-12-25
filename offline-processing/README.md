@@ -49,7 +49,7 @@ One straight line:
 Reads JPG, PNG, GIF, BMP, TIFF, WebP — not HEIC or RAW (convert those first) — and
 videos: MP4, MOV, M4V, AVI, MPG, MTS.
 
-**Videos** need ffmpeg (`brew install ffmpeg`). Each is converted to a 1080p H.264
+**Videos** need ffmpeg (`brew install ffmpeg`). Each is converted to a 720p H.264
 MP4 with its location removed, and its thumbnail comes from 10% in. Search tags come
 from three frames (10%, 50%, 90%); faces and dogs aren't detected in videos. Really
 large ones are listed at the end of the run.
@@ -87,7 +87,7 @@ use its default:
 | `images.thumbnail.width` / `.quality` | `300` / `85` | Grid thumbnail size + quality |
 | `images.full.maxDimension` / `.quality` | `null` / `90` | `null` = store originals untouched; a number downscales the longest edge |
 | `images.blurhash.componentsX/Y` | `4` / `3` | Blurhash placeholder detail |
-| `videos.shortEdge` / `.crf` / `.maxBitrateMbps` | `1080` / `23` / `6` | Video resolution, quality (lower = better) and size ceiling |
+| `videos.shortEdge` / `.maxBitrateMbps` | `720` / `3` | Video resolution and size (3 Mbps is about 23 MB a minute) |
 | `videos.largeFileMb` | `100` | Size at which a video is listed at the end of a run |
 | `ingest.batchSize` | `20` | Images per parallel batch |
 | `tagging.concurrency` / `.prompt` | `2000` / built-in | In-flight vision-LLM requests + tag prompt |
