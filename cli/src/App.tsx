@@ -360,7 +360,8 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
             <TextField
               value={importDraft}
               onChange={setImportDraft}
-              onTab={completePath}
+              // Nothing typed yet: Tab takes the suggested folder.
+              onTab={(v) => (v ? completePath(v) : importDir)}
               onSubmit={chooseFolder}
               placeholder={importDir}
             />
