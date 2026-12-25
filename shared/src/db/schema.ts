@@ -55,6 +55,8 @@ export const photos = sqliteTable(
 
     // Content tagging (populated by `npm run tag`)
     tags: text('tags'),
+    // The model that wrote them. Null for photos tagged before this was recorded.
+    tagsModel: text('tags_model'),
     tagsEmbedding: blob('tags_embedding', { mode: 'buffer' }),
 
     // Face detection (populated by `npm run detect-faces`).

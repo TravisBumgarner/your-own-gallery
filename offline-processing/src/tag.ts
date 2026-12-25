@@ -413,6 +413,7 @@ async function main() {
             .update(photos)
             .set({
               tags,
+              tagsModel: model,
               tagsEmbedding: vecToBuffer(vec),
               updatedAt: new Date(),
             })
