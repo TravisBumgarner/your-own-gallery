@@ -28,12 +28,12 @@ function task(id: string, label: string): Step {
   return { id, label, spec: { cmd: 'npm', args: ['run', id], cwd: OP_DIR } };
 }
 
-/** Runs first when tagging: ensure Ollama is up and the model is pulled (starts
- * + pulls for a local host), failing fast before any ingest work. */
+/** Runs first when tagging: ensure Ollama is up and the model is here (installs,
+ * starts and downloads for a local host), failing fast before any ingest work. */
 function preflightModelStep(): Step {
   return {
     id: 'preflight-model',
-    label: 'Ensure tagging model (Ollama)',
+    label: 'Set up tagging (Ollama)',
     spec: {
       cmd: 'npx',
       args: ['tsx', path.join(ROOT, 'cli/src/preflightModel.ts')],

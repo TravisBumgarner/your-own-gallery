@@ -265,7 +265,7 @@ export const FIELDS: Field[] = [
     key: 'MODEL_SERVER_HOST',
     label: 'Where’s the tagging model running?',
     default: DEFAULT_MODEL_HOST,
-    hint: 'This computer: http://localhost:11434 (needs Ollama). Another one: run ./model-server there and enter the address it prints.',
+    hint: 'This computer: http://localhost:11434 (Ollama and the model are installed for you). Another one: run ./model-server there and enter the address it prints.',
     validate: async (host) => {
       if (!host) return 'Required.';
       // Catch a non-URL (e.g. someone typing a phrase from the hint) before the
