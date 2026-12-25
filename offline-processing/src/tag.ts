@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { isNull, sql } from 'drizzle-orm';
+import { inArray, isNull, sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import { createDb } from 'shared/db';
 import { photos } from 'shared/db/schema';
@@ -7,6 +7,12 @@ import { WasmEmbedder } from 'shared/embed';
 import { imagesDir, loadConfig, modelCacheDir } from '@/config.js';
 import { fmtDuration, status, summary } from '@/progress.js';
 import { settings } from '@/settings.js';
+import {
+  askInBrowser,
+  PREVIEW_COUNT,
+  type Preview,
+  STOPPED_EXIT_CODE,
+} from '@/tag-preview.js';
 import { FRAME_POSITIONS, videoFrame } from '@/video.js';
 
 const RETRY_DELAYS_MS = [500, 1500, 3500];
@@ -333,7 +339,7 @@ async function main() {
     await db.select({ count: sql<number>`count(*)` }).from(photos)
   )[0].count;
 
-  const untagged = await db
+  const allUntagged = await db
     .select({
       uuid: photos.uuid,
       filename: photos.filename,
@@ -343,7 +349,22 @@ async function main() {
     .from(photos)
     .where(isNull(photos.tags));
 
-  const alreadyTagged = totalRows - untagged.length;
+  // --preview tags only a few, from all through the list, then asks about them.
+  const preview = process.argv.includes('--preview');
+  if (preview && allUntagged.length <= PREVIEW_COUNT) {
+    summary('not needed, only a few to tag');
+    process.exit(0);
+  }
+  const untagged = preview
+    ? Array.from(
+        { length: PREVIEW_COUNT },
+        (_, i) =>
+          allUntagged[Math.floor(((i + 0.5) * allUntagged.length) / PREVIEW_COUNT)],
+      )
+    : allUntagged;
+  const previews: (Preview & { uuid: string })[] = [];
+
+  const alreadyTagged = totalRows - allUntagged.length;
 
   console.log(`--- Tagging ---`);
   console.log(
@@ -355,7 +376,7 @@ async function main() {
   console.log(`  Local DB:     ${localDbPath}`);
   console.log(`  Images dir:   ${localImagesDir}`);
   console.log(
-    `  DB rows:      ${totalRows} (${alreadyTagged} tagged, ${untagged.length} untagged)`,
+    `  DB rows:      ${totalRows} (${alreadyTagged} tagged, ${allUntagged.length} untagged)`,
   );
 
   let failed = 0;
@@ -442,11 +463,12 @@ async function main() {
         try {
           const t0 = Date.now();
           const filePath = path.join(localImagesDir, row.originalPath);
+          const image = await imageToTag(filePath, row.duration);
           const tags = await callGenerate(
             modelHost,
             model,
             apiKey,
-            await imageToTag(filePath, row.duration),
+            image,
             (row.duration ? VIDEO_NOTE : '') + settings.tagging.prompt,
           );
           const vec = await embedder.embed(tags);
@@ -460,6 +482,10 @@ async function main() {
             })
             .where(sql`${photos.uuid} = ${row.uuid}`);
           const tDone = Date.now();
+          if (preview) {
+            const { uuid, filename } = row;
+            previews.push({ uuid, filename, image, tags });
+          }
           processed++;
           consecutiveFailures = 0; // a success clears the systemic-failure streak
           const elapsed = (tDone - startTime) / 1000;
@@ -547,6 +573,23 @@ async function main() {
   if (failed > 0) {
     console.error(`\n${failed} image(s) failed to tag — exiting non-zero.`);
     process.exit(1);
+  }
+  if (preview) {
+    const answer = await askInBrowser(previews, model, remainingUntagged);
+    if (answer === 'stop') {
+      // Not good enough, so they get tagged again next time.
+      await db
+        .update(photos)
+        .set({ tags: null, tagsModel: null, tagsEmbedding: null })
+        .where(
+          inArray(
+            photos.uuid,
+            previews.map((p) => p.uuid),
+          ),
+        );
+      process.exit(STOPPED_EXIT_CODE);
+    }
+    summary('you said they look right');
   }
   process.exit(0);
 }

@@ -9,6 +9,7 @@
     "scan-export": "tsx src/scan-export.ts",
     "prefetch-embedder": "tsx src/prefetch-embedder.ts",
     "tag": "tsx src/tag.ts",
+    "tag-preview": "tsx src/tag.ts --preview",
     "detect-faces": "tsx src/detect-faces.ts",
     "cluster-faces": "tsx src/cluster-faces.ts",
     "detect-dogs": "tsx src/detect-dogs.ts",

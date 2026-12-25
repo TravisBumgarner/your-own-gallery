@@ -7,6 +7,8 @@ import type { Step } from './steps.js';
 
 type Status = 'pending' | 'running' | 'done' | 'failed' | 'skipped' | 'stopped';
 
+// A task you told to stop (offline-processing/src/tag-preview.ts).
+const STOPPED_EXIT_CODE = 75;
 // Mirror offline-processing/src/progress.ts — tasks emit these sentinel lines.
 const STATUS_PREFIX = '@@PG_STATUS@@';
 const SUMMARY_PREFIX = '@@PG_SUMMARY@@';
@@ -99,7 +101,7 @@ export function Runner({
           setTailLines(tail.slice(-8));
         });
         // User pressed q (killAll ended the step) → stop gracefully, skip the rest.
-        if (stopping.current) {
+        if (stopping.current || code === STOPPED_EXIT_CODE) {
           setStatus(i, 'stopped');
           for (let j = i + 1; j < steps.length; j++) setStatus(j, 'skipped');
           setTimeout(() => (onStop ? onStop() : exit()), 50);

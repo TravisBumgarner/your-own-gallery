@@ -158,6 +158,7 @@ export function processSteps(bringIn: Step[]): Step[] {
   // Always ingest: a no-op when staging is empty (dedup by content hash), so it
   // safely picks up new photos and resumes after an interruption.
   steps.push(task('ingest', 'Ingest photos'));
+  steps.push(task('tag-preview', 'Tag the first 5 for you to check'));
   steps.push(task('tag', 'Tagging photos'));
   steps.push(task('detect-faces', 'Detect faces'));
   steps.push(task('cluster-faces', 'Cluster faces'));

@@ -40,7 +40,7 @@ One straight line:
    published. Files dropped into that folder by hand are offered on the next start.
 3. **Check** — asks where tagging runs, then tries your site, tagging, and face and
    dog detection for real before touching any files.
-4. **Process** — ingest → tag → faces/dogs → cluster. Tags/faces/dogs are saved
+4. **Process** — ingest → tag (the first 5 open in your browser, to continue or stop) → faces/dogs → cluster. Tags/faces/dogs are saved
    per photo, so if it stops, the next start offers to **resume**.
 5. **Name faces** — in the labeling UI.
 6. **Publish** to your site, then **clean up**: originals move into
