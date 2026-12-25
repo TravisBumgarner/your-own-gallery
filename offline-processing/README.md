@@ -51,7 +51,7 @@ videos: MP4, MOV, M4V, AVI, MPG, MTS.
 
 **Videos** need ffmpeg (`brew install ffmpeg`). Each is converted to a 720p H.264
 MP4 with its location removed, and its thumbnail comes from 10% in. Search tags come
-from three frames (10%, 50%, 90%); faces and dogs aren't detected in videos. Really
+from three frames (10%, 50%, 90%) shown to the model as one picture; faces and dogs aren't detected in videos. Really
 large ones are listed at the end of the run.
 
 **Lightroom:** install the preset (`File → Export → Add` →

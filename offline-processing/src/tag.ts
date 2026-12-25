@@ -72,6 +72,13 @@ async function serverParallelism(
 // the encode time dramatically.
 const MAX_IMAGE_EDGE = 1024;
 
+// The longest answer allowed: room for about 25 tags. Without it the model now
+// and then carries on for hundreds, mostly repeats.
+const MAX_ANSWER_TOKENS = 100;
+
+const VIDEO_NOTE =
+  'The image shows three moments from one video. Tag what happens in the video, not the layout; it isn’t a screenshot or collage.\n\n';
+
 // If this many requests fail in a row (with no success resetting the streak),
 // the server is down/dying (e.g. OOM-killed) — stop hammering it and abort the
 // run with a non-zero exit instead of "failing" every remaining image silently.
@@ -82,6 +89,7 @@ async function callGenerateOnce(
   model: string,
   apiKey: string | undefined,
   imageBase64: string,
+  prompt: string,
 ): Promise<string> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -98,11 +106,12 @@ async function callGenerateOnce(
       // (CPU) server trips fetch's ~300s headers-timeout; streaming keeps the
       // connection active and isn't killed by it.
       stream: true,
+      max_tokens: MAX_ANSWER_TOKENS,
       messages: [
         {
           role: 'user',
           content: [
-            { type: 'text', text: settings.tagging.prompt },
+            { type: 'text', text: prompt },
             {
               type: 'image_url',
               image_url: { url: `data:image/jpeg;base64,${imageBase64}` },
@@ -125,6 +134,7 @@ async function callGenerateOnce(
   const decoder = new TextDecoder();
   let buf = '';
   let content = '';
+  let cutOff = false;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -138,15 +148,32 @@ async function callGenerateOnce(
       if (data === '[DONE]') continue;
       try {
         const json = JSON.parse(data) as {
-          choices?: { delta?: { content?: string } }[];
+          choices?: {
+            delta?: { content?: string };
+            finish_reason?: string | null;
+          }[];
         };
         content += json.choices?.[0]?.delta?.content ?? '';
+        if (json.choices?.[0]?.finish_reason === 'length') cutOff = true;
       } catch {
         // ignore keep-alive / partial lines
       }
     }
   }
-  return content.trim();
+  const tags = cleanTags(content, cutOff);
+  if (!tags) {
+    throw new Error(
+      `${model} gave no tags — it may be a model that thinks first, which doesn’t work here`,
+    );
+  }
+  return tags;
+}
+
+/** The answer as a tidy list: no repeats, and no half-written last tag. */
+function cleanTags(answer: string, cutOff: boolean): string {
+  const tags = answer.split(/[,\n]/).map((t) => t.trim().toLowerCase());
+  if (cutOff && tags.length > 1) tags.pop();
+  return [...new Set(tags.filter(Boolean))].join(', ');
 }
 
 function isRetryable(err: unknown): boolean {
@@ -163,11 +190,18 @@ async function callGenerate(
   model: string,
   apiKey: string | undefined,
   imageBase64: string,
+  prompt: string,
 ): Promise<string> {
   let lastErr: unknown;
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
     try {
-      return await callGenerateOnce(modelHost, model, apiKey, imageBase64);
+      return await callGenerateOnce(
+        modelHost,
+        model,
+        apiKey,
+        imageBase64,
+        prompt,
+      );
     } catch (err) {
       lastErr = err;
       if (attempt === RETRY_DELAYS_MS.length || !isRetryable(err)) throw err;
@@ -204,43 +238,50 @@ async function resolveModel(modelHost: string, model: string): Promise<string> {
   }
 }
 
-/** What the model looks at, as base64 JPEGs: the photo itself, or frames spread
- * through a video. Downscaled to MAX_IMAGE_EDGE — full-res photos make the
+/** What the model looks at, as a base64 JPEG: the photo, or one picture of a few
+ * moments in a video. Downscaled to MAX_IMAGE_EDGE — full-res photos make the
  * vision encoder crawl on CPU. .rotate() applies EXIF orientation. */
-async function imagesToTag(
+async function imageToTag(
   filePath: string,
   duration: number | null,
-): Promise<string[]> {
-  const sources = duration
-    ? await Promise.all(
-        FRAME_POSITIONS.map((at) => videoFrame(filePath, duration, at)),
-      )
-    : [filePath];
-  return Promise.all(
-    sources.map(async (source) =>
-      (
-        await sharp(source)
-          .rotate()
-          .resize(MAX_IMAGE_EDGE, MAX_IMAGE_EDGE, {
-            fit: 'inside',
-            withoutEnlargement: true,
-          })
-          .jpeg({ quality: 85 })
-          .toBuffer()
-      ).toString('base64'),
-    ),
-  );
+): Promise<string> {
+  const image = duration
+    ? await videoStrip(filePath, duration)
+    : sharp(filePath).rotate().resize(MAX_IMAGE_EDGE, MAX_IMAGE_EDGE, {
+        fit: 'inside',
+        withoutEnlargement: true,
+      });
+  return (await image.jpeg({ quality: 85 }).toBuffer()).toString('base64');
 }
 
-/** One tag list from several, without repeats. Takes turns between the lists so
- * no frame's main subjects end up last. */
-function mergeTags(lists: string[]): string {
-  const split = lists.map((l) => l.split(',').map((t) => t.trim()));
-  const merged = new Set<string>();
-  for (let i = 0; i < Math.max(...split.map((l) => l.length)); i++) {
-    for (const list of split) if (list[i]) merged.add(list[i].toLowerCase());
-  }
-  return [...merged].join(', ');
+/** Frames spread through a video, in one picture: next to each other when
+ * they're tall, stacked when they're wide. */
+async function videoStrip(filePath: string, duration: number) {
+  const frames = await Promise.all(
+    FRAME_POSITIONS.map(async (at) =>
+      sharp(await videoFrame(filePath, duration, at))
+        .resize(640, 640, { fit: 'inside' })
+        .toBuffer({ resolveWithObject: true }),
+    ),
+  );
+  const { width, height } = frames[0].info;
+  const tall = height > width;
+  const gap = 8;
+  const whole = (size: number) => size * frames.length + gap * (frames.length - 1);
+  return sharp({
+    create: {
+      width: tall ? whole(width) : width,
+      height: tall ? height : whole(height),
+      channels: 3,
+      background: '#fff',
+    },
+  }).composite(
+    frames.map(({ data }, i) => ({
+      input: data,
+      left: tall ? i * (width + gap) : 0,
+      top: tall ? 0 : i * (height + gap),
+    })),
+  );
 }
 
 function vecToBuffer(vec: Float32Array): Buffer {
@@ -401,13 +442,13 @@ async function main() {
         try {
           const t0 = Date.now();
           const filePath = path.join(localImagesDir, row.originalPath);
-          // A video is tagged from a few frames, one request each.
-          const perFrame: string[] = [];
-          for (const image of await imagesToTag(filePath, row.duration)) {
-            perFrame.push(await callGenerate(modelHost, model, apiKey, image));
-          }
-          const tags =
-            perFrame.length === 1 ? perFrame[0] : mergeTags(perFrame);
+          const tags = await callGenerate(
+            modelHost,
+            model,
+            apiKey,
+            await imageToTag(filePath, row.duration),
+            (row.duration ? VIDEO_NOTE : '') + settings.tagging.prompt,
+          );
           const vec = await embedder.embed(tags);
           await db
             .update(photos)

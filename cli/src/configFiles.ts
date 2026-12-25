@@ -460,8 +460,8 @@ export function writeConfigFiles(v: Record<string, string>): void {
   const host = v.MODEL_SERVER_HOST || DEFAULT_MODEL_HOST;
   const remote = !/localhost|127\.0\.0\.1|0\.0\.0\.0/.test(host);
   const token = remote ? v.MODEL_SERVER_API_KEY : '';
-  // How much local Ollama tags at once: kept if this computer already has one.
-  const parallel = loadExistingValues().OLLAMA_NUM_PARALLEL || '1';
+  // Two at once is a bit faster, but needs about 16 GB for the model alone.
+  const parallel = os.totalmem() >= 24e9 ? 2 : 1;
 
   writeFileSync(
     CLI_CACHE,
