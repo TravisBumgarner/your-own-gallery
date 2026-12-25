@@ -6,16 +6,20 @@ import { settings } from '@/settings.js';
 // Send one small test picture through tagging, face detection and dog detection
 // before the hours-long run. Being reachable isn't enough: a wrong token, or a
 // model too big for the machine's memory, only shows up on a real request.
-// Generous limit, since the first request loads the model into memory.
-const TIMEOUT_MS = 5 * 60 * 1000;
+// Generous limit, since the first request loads the model into memory. Just under
+// the 5 minutes at which Node's fetch gives up by itself.
+const TIMEOUT_MS = 4.5 * 60 * 1000;
 
 async function tryModel(
   name: string,
   url: string,
   apiKey: string | undefined,
   body: unknown,
+  /** How often to ask again after no answer: the detection service keeps
+   * downloading a missing model in between. */
+  tries = 1,
 ): Promise<void> {
-  status(`trying ${name} (the first time can take a minute)`);
+  status(`trying ${name} (the first time can take a few minutes)`);
   let problem: string;
   try {
     const res = await fetch(url, {
@@ -34,10 +38,9 @@ async function tryModel(
         ? 'the token was refused'
         : `error ${res.status}: ${text.slice(0, 300)}`;
   } catch (err) {
-    problem =
-      (err as Error).name === 'TimeoutError'
-        ? 'no answer within 5 minutes'
-        : 'it can’t be reached';
+    const slow = (err as Error).name === 'TimeoutError';
+    if (slow && tries > 1) return tryModel(name, url, apiKey, body, tries - 1);
+    problem = slow ? 'it took too long to answer' : 'it can’t be reached';
   }
   throw new Error(`${name} isn’t working at ${new URL(url).origin}: ${problem}`);
 }
@@ -85,8 +88,8 @@ async function main() {
   const vision = config.VISION_SERVER_HOST?.replace(/\/+$/, '');
   if (!vision) throw new Error('No face/dog detection server is set up yet.');
   const key = config.VISION_SERVER_API_KEY;
-  await tryModel('Face detection', `${vision}/detect`, key, { image });
-  await tryModel('Dog detection', `${vision}/detect-dogs`, key, { image });
+  await tryModel('Face detection', `${vision}/detect`, key, { image }, 8);
+  await tryModel('Dog detection', `${vision}/detect-dogs`, key, { image }, 8);
 
   summary('tagging, faces and dogs all answered');
 }
