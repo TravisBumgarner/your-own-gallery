@@ -5,6 +5,7 @@
   "scripts": {
     "label": "tsx src/label-app/server.ts",
     "ingest": "tsx src/index.ts",
+    "scan-export": "tsx src/scan-export.ts",
     "prefetch-embedder": "tsx src/prefetch-embedder.ts",
     "tag": "tsx src/tag.ts",
     "detect-faces": "tsx src/detect-faces.ts",

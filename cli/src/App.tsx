@@ -15,8 +15,10 @@ import {
 import { ConfigStep } from './ConfigStep.js';
 import { hasSavedDeployParams, loadDeployParams } from './deployParams.js';
 import { LabelStep } from './LabelStep.js';
+import { latestPhoto } from './latestPhoto.js';
 import { loadPrefs, savePrefs } from './prefs.js';
 import { Runner } from './Runner.js';
+import { type ExportScan, scanExport } from './scanExport.js';
 import { ServerSettings } from './ServerSettings.js';
 import { ServeStep } from './ServeStep.js';
 import { Setup } from './Setup.js';
@@ -41,6 +43,7 @@ type Screen =
   | 'download-stopped'
   | 'start'
   | 'import'
+  | 'import-confirm'
   | 'server'
   | 'run-pre'
   | 'label'
@@ -100,6 +103,8 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
   const [importDir, setImportDir] = useState(prefs.importDir);
   const [importing, setImporting] = useState(false);
   const [importDraft, setImportDraft] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const [scan, setScan] = useState<ExportScan | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   // Where setup/server/config return when they're done.
   const [returnTo, setReturnTo] = useState<Screen>('start');
@@ -119,7 +124,9 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
   // their own Esc; run/label/serve are live processes that don't take it.
   useInput((_input, key) => {
     if (!key.escape) return;
+    if (screen === 'import' && scanning) return;
     if (screen === 'import' || screen === 'settings') setScreen('start');
+    else if (screen === 'import-confirm') setScreen('import');
     else if (screen === 'create-confirm') setScreen('settings');
     else if (
       screen === 'start' ||
@@ -150,7 +157,9 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
     setScreen('run-pre');
   };
 
-  const startImport = (raw: string) => {
+  // Look before importing: count what's new, then ask.
+  const checkImport = async (raw: string) => {
+    if (scanning) return;
     const dir = expandHome((raw.trim() || importDir).trim());
     if (!dir || !existsSync(dir)) {
       setImportError('That folder doesn’t exist.');
@@ -164,7 +173,15 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
     }
     setImportError(null);
     setImportDir(dir);
-    startRun(unfinished || 'process', true);
+    setScanning(true);
+    try {
+      setScan(await scanExport(dir));
+      setScreen('import-confirm');
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setScanning(false);
+    }
   };
 
   const finishRun = () => {
@@ -172,6 +189,12 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
     setUnfinished('');
     setScreen('done');
   };
+
+  // Shown on the home screen, so you know where to start the next export.
+  const [latest, setLatest] = useState<string | null>(null);
+  useEffect(() => {
+    if (screen === 'start') latestPhoto().then(setLatest);
+  }, [screen]);
 
   const waiting = screen === 'start' ? countStagingPhotos() : 0;
   const siteUrl = (loadDeployParams().DEPLOY_SITE_URL ?? '').trim();
@@ -265,6 +288,9 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
             </Text>
           ) : null}
           <Text>Have you exported your photos from Lightroom?</Text>
+          {latest ? (
+            <Text dimColor>Most recent photo imported: {latest}</Text>
+          ) : null}
           <SelectInput
             items={[
               ...(unfinished
@@ -302,14 +328,46 @@ export function App({ forceSetup = false }: { forceSetup?: boolean }) {
               value={importDraft}
               onChange={setImportDraft}
               onTab={completePath}
-              onSubmit={startImport}
+              onSubmit={checkImport}
               placeholder={importDir || undefined}
             />
           </Box>
+          {scanning ? (
+            <Text color="cyan">  Comparing with your gallery…</Text>
+          ) : null}
           {importError ? <Text color="red">  ✖ {importError}</Text> : null}
           <Text dimColor>
-            {'  '}Enter starts processing · Tab completes paths · Esc to go back
+            {'  '}Tab completes paths · Esc to go back
           </Text>
+        </Box>
+      )}
+
+      {screen === 'import-confirm' && scan && (
+        <Box flexDirection="column">
+          <Text>
+            <Text bold>{scan.added.toLocaleString()} new</Text>
+            {' · '}
+            {scan.duplicates.toLocaleString()} duplicates (will be skipped)
+            {scan.updated
+              ? ` · ${scan.updated.toLocaleString()} changed (will replace the existing photo)`
+              : ''}
+          </Text>
+          <Text>
+            {scan.added + scan.updated ? 'Continue?' : 'Nothing new to import.'}
+          </Text>
+          <SelectInput
+            items={[
+              ...(scan.added + scan.updated
+                ? [{ label: 'Yes — start processing', value: 'go' }]
+                : []),
+              { label: '← Pick another folder', value: 'back' },
+            ]}
+            onSelect={(item) =>
+              item.value === 'go'
+                ? startRun(unfinished || 'process', true)
+                : setScreen('import')
+            }
+          />
         </Box>
       )}
 

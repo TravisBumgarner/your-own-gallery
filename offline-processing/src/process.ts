@@ -35,7 +35,7 @@ export interface PhotoRecord {
   keywords: string | null;
 }
 
-function generateUUID(relativePath: string, dateCaptured: Date | null): string {
+export function generateUUID(relativePath: string, dateCaptured: Date | null): string {
   const dateStr = dateCaptured ? dateCaptured.toISOString() : 'no-date';
   const uniqueString = `${relativePath}-${dateStr}`;
   return createHash('sha256')
