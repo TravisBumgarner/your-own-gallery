@@ -13,6 +13,11 @@ images:
     componentsX: 4        # blurhash detail across, 1-9
     componentsY: 3        # blurhash detail down, 1-9
 
+videos:
+  shortEdge: 720          # re-encoded to H.264 at most this tall (720 = 720p); never enlarged
+  maxBitrateMbps: 3       # size: 3 Mbps is about 23 MB a minute
+  largeFileMb: 100        # videos stored at this size or more are listed at the end
+
 ingest:
   batchSize: 20           # images processed per parallel batch during scan/ingest
 

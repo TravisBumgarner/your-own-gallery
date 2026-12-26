@@ -7,8 +7,8 @@ API, and the photos from its own disk.
   (`.github/workflows/deploy.yml`) runs `build.sh`, then `deploy.sh`.
 - **Photos + DB** — published from your computer at the end of every
   `./ingest-and-sync` run (`push.sh`).
-- **New computer** — `./ingest-and-sync` downloads the current gallery first if
-  it isn't there (`pull.sh`).
+- **New computer** — `./ingest-and-sync` downloads whatever is missing from the
+  gallery first (`pull.sh`).
 
 Both deploys restart the server by touching `restart.txt`: the app exits when it
 changes, and the NFSN daemon relaunches it.

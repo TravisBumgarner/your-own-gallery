@@ -13,9 +13,8 @@ import {
 import { TextField } from './TextField.js';
 import { useEscapeBack } from './useEscapeBack.js';
 
-/** Setup wizard: walks the config fields and writes .cli-cache + backend/.env.
- * Runs every time, pre-filled from the current config (gray placeholders) —
- * enter keeps a value, type to change it. */
+/** Asks where tagging runs, before every run, pre-filled with the last answers
+ * (gray placeholders): Enter keeps a value, Tab fills it in to edit. */
 export function Setup({
   onComplete,
   onCancel,
@@ -129,20 +128,16 @@ export function Setup({
     setValues(next);
     const nextFields = applicableFields(next);
     if (idx + 1 >= nextFields.length) {
-      const written = writeConfigFiles(next);
-      // brief confirmation, then continue
-      console.log(`\nWrote ${written.cliCache}\nWrote ${written.backendEnv}\n`);
+      writeConfigFiles(next);
       onComplete();
     } else {
+      setDraft(''); // or a typed token shows in the next field for a moment
       setIdx(idx + 1);
     }
   };
 
   return (
     <Box flexDirection="column">
-      <Text color="yellow">
-        Setup · step {idx + 1} of {fields.length}
-      </Text>
       {field.options ? (
         <Box flexDirection="column">
           <Text>{field.label}</Text>
@@ -157,18 +152,24 @@ export function Setup({
         </Box>
       ) : (
         <Box>
-          <Text>{field.label}: </Text>
+          <Text>
+            {field.label}
+            {field.label.endsWith('?') ? ' ' : ': '}
+          </Text>
           <TextField
             value={draft}
             onChange={setDraft}
             onSubmit={submit}
             mask={field.secret ? '*' : undefined}
-            onTab={
-              field.completions
-                ? (val) => completeFromList(val, completions)
-                : field.path
-                  ? completePath
-                  : undefined
+            // Nothing typed yet: Tab takes the suggested value.
+            onTab={(val) =>
+              !val
+                ? effectiveDefault(field)
+                : field.completions
+                  ? completeFromList(val, completions)
+                  : field.path
+                    ? completePath(val)
+                    : val
             }
             placeholder={
               field.secret
@@ -181,10 +182,7 @@ export function Setup({
         </Box>
       )}
       {hintText ? <Text dimColor>  {hintText}</Text> : null}
-      {idx + 1 === fields.length ? (
-        <Text dimColor>  You can re-run setup anytime.</Text>
-      ) : null}
-      <Text dimColor>  Esc to {idx > 0 ? 'go back' : 'cancel'}</Text>
+      <Text dimColor>  Enter keeps it · Tab fills it in · Esc to go back</Text>
       {checking ? <Text color="cyan">  checking…</Text> : null}
       {warning ? <Text color="yellow">  ⚠ {warning}</Text> : null}
       {error ? <Text color="red">  ✖ {error}</Text> : null}

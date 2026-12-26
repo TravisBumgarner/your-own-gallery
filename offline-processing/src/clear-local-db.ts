@@ -83,9 +83,6 @@ async function main() {
     }
   }
 
-  // Lets a resumed "start over" skip this wipe (removed once it's published).
-  await fs.writeFile(path.join(path.dirname(dbFile), '.start-over'), '');
-
   console.log(
     '\nDone. Restart the backend if it was running so its in-memory caches reset.',
   );

@@ -5,14 +5,18 @@
   "scripts": {
     "label": "tsx src/label-app/server.ts",
     "ingest": "tsx src/index.ts",
+    "scan-videos": "tsx src/scan-videos.ts",
+    "scan-export": "tsx src/scan-export.ts",
     "prefetch-embedder": "tsx src/prefetch-embedder.ts",
     "tag": "tsx src/tag.ts",
+    "tag-preview": "tsx src/tag.ts --preview",
     "detect-faces": "tsx src/detect-faces.ts",
     "cluster-faces": "tsx src/cluster-faces.ts",
     "detect-dogs": "tsx src/detect-dogs.ts",
     "cluster-dogs": "tsx src/cluster-dogs.ts",
     "migrate": "tsx src/migrate.ts",
     "check-migrations": "tsx src/check-migrations.ts",
+    "check-models": "tsx src/check-models.ts",
     "check-storage": "tsx src/check-storage.ts",
     "clear-local-db": "tsx src/clear-local-db.ts",
     "restore": "tsx src/restore.ts",
@@ -21,11 +25,9 @@
     "sync-media": "tsx src/sync-media.ts"
   },
   "dependencies": {
-    "@inquirer/prompts": "^8.5.2",
     "blurhash": "^2.0.5",
     "dotenv": "^17.4.2",
     "drizzle-orm": "^0.45.2",
-    "execa": "^9.5.0",
     "exiftool-vendored": "^36.0.0",
     "express": "^4.21.2",
     "shared": "*",
@@ -36,7 +38,7 @@
   "devDependencies": {
     "@types/express": "^4.17.21",
     "@types/node": "^24.0.0",
-    "better-sqlite3": "^11.7.0",
+    "better-sqlite3": "^12.11.1",
     "tsx": "^4.7.0",
     "typescript": "^5.3.3"
   }

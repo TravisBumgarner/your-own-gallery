@@ -12,8 +12,8 @@ Everything runs natively through the one wizard, from the repo root:
 ./ingest-and-sync
 ```
 
-It installs dependencies on first run, walks first-time setup (tagging
-model, gallery password), then processes your photos and publishes the gallery.
+It installs dependencies on first run, asks a few questions with your last answers
+filled in, then processes your photos and publishes the gallery.
 The only Docker it touches is the **vision-server** (faces/dogs), which it brings
 up on demand — nothing else needs containers.
 
@@ -27,29 +27,42 @@ up on demand — nothing else needs containers.
 
 ## How it runs
 
-One straight line, with everything else under **Settings**:
+One straight line:
 
-1. **Import** — point it at your Lightroom export folder; photos move into
-   `pending-ingestion/` at the repo root (nesting preserved —
-   `2023/Italy/beach.jpg` → keywords `2023`, `Italy`). Photos dropped into that
-   folder by hand are offered on the next start.
-2. **Check** — your site, the tagging model, and the detection service, before
-   anything slow starts. Downloads the current gallery if this computer lacks it.
-3. **Process** — ingest → tag → faces/dogs → cluster. Tags/faces/dogs are saved
+1. **Download** — starts at launch, before any question: everything on your site that isn't on this computer, checked
+   file by file, so photos already in the gallery are recognized and skipped.
+   After the first time it asks whether to check again.
+2. **Import** — point it at your pictures folder and give a "since" date for
+   videos (the latest video in the gallery by default). It counts what's new and
+   asks before starting. Lightroom exports move into `pending-ingestion/` at the
+   repo root (nesting preserved — `2023/Italy/beach.jpg` → keywords `2023`,
+   `Italy`). Original videos are only copied, and the copies are deleted once
+   published. Files dropped into that folder by hand are offered on the next start.
+3. **Check** — asks where tagging runs, then tries your site, tagging, and face and
+   dog detection for real before touching any files.
+4. **Process** — ingest → tag (the first 5 open in your browser, to continue or stop) → faces/dogs → cluster. Tags/faces/dogs are saved
    per photo, so if it stops, the next start offers to **resume**.
-4. **Name faces** — in the labeling UI.
-5. **Publish** to your site, then **clean up**: originals move into
+5. **Name faces** — in the labeling UI.
+6. **Publish** to your site, then **clean up**: originals move into
    `_already_processed/` inside the inbox so they aren't re-scanned.
 
-Reads JPG, PNG, GIF, BMP, TIFF, WebP — not HEIC or RAW (convert those first).
+Reads JPG, PNG, GIF, BMP, TIFF, WebP — not HEIC or RAW (convert those first) — and
+videos: MP4, MOV, M4V, AVI, MPG, MTS.
+
+**Videos** need ffmpeg (`brew install ffmpeg`). Each is converted to a 720p H.264
+MP4 with its location removed, and its thumbnail comes from 10% in. Search tags come
+from three frames (10%, 50%, 90%) shown to the model as one picture; faces and dogs aren't detected in videos. Really
+large ones are listed at the end of the run.
 
 **Lightroom:** install the preset (`File → Export → Add` →
 `lightroom-export-presets/To Mobile Photo Gallery.lrtemplate`). It writes viewing
 copies named `<name>_exported_for_viewing_locally.jpg` — **do not change that
 suffix**. Export, then give `./ingest-and-sync` the export folder.
 
-**Start over** (wipe the database and reprocess everything from scratch — your
-photo files are kept) lives under **Settings**.
+Lightroom's video export is currently broken, which is why videos come straight
+from the library, without any edits or trims made in Lightroom. The "since" date
+misses an older video added later, unless you set it back. iPhone Live Photo clips
+are skipped.
 
 ## Configuration
 
@@ -74,6 +87,8 @@ use its default:
 | `images.thumbnail.width` / `.quality` | `300` / `85` | Grid thumbnail size + quality |
 | `images.full.maxDimension` / `.quality` | `null` / `90` | `null` = store originals untouched; a number downscales the longest edge |
 | `images.blurhash.componentsX/Y` | `4` / `3` | Blurhash placeholder detail |
+| `videos.shortEdge` / `.maxBitrateMbps` | `720` / `3` | Video resolution and size (3 Mbps is about 23 MB a minute) |
+| `videos.largeFileMb` | `100` | Size at which a video is listed at the end of a run |
 | `ingest.batchSize` | `20` | Images per parallel batch |
 | `tagging.concurrency` / `.prompt` | `2000` / built-in | In-flight vision-LLM requests + tag prompt |
 | `faces.detect.concurrency` / `dogs.detect.concurrency` | `4` / `2` | Detection parallelism |
@@ -99,7 +114,7 @@ To offload them to a beefier box, run this on **that** machine:
 It starts Ollama (GPU) + the vision-server behind a single **token-protected
 gateway** on `:8443` (raw ports stay closed) and prints its address + token. Back
 on your main machine, enter those at the **"Where's the tagging model running?"**
-setup prompt.
+prompt.
 
 > The token crosses the LAN in cleartext (plain HTTP) — fine on a trusted network,
 > tunnel it (VPN/SSH) otherwise. Stop the server with Ctrl-C (or

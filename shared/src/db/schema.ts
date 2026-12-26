@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   blob,
   index,
@@ -50,9 +51,12 @@ export const photos = sqliteTable(
     // Metadata
     fileSize: integer('file_size'),
     mimeType: text('mime_type'),
+    duration: real('duration'), // seconds; null for photos
 
     // Content tagging (populated by `npm run tag`)
     tags: text('tags'),
+    // The model that wrote them. Null for photos tagged before this was recorded.
+    tagsModel: text('tags_model'),
     tagsEmbedding: blob('tags_embedding', { mode: 'buffer' }),
 
     // Face detection (populated by `npm run detect-faces`).
@@ -90,6 +94,10 @@ export const photos = sqliteTable(
     ),
   }),
 );
+
+// Matches rows that are videos rather than photos. Both live in `photos`; the
+// type is what tells them apart (rows without one are photos).
+export const isVideo = sql`coalesce(${photos.mimeType}, '') LIKE 'video/%'`;
 
 // One row per labeled (or unlabeled) group of similar faces. Clustering writes
 // these; the labeling UI sets `personLabel`. `ignored` marks clusters the user

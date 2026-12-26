@@ -75,6 +75,10 @@ $SSH "$REMOTE" "
 rsync -az -e "$SSH" --delete --timeout=300 shared/dist/ "$REMOTE:$REMOTE_DIR/node_modules/shared/dist/"
 rsync -az -e "$SSH" --timeout=300 "$TMP/shared-package.json" "$REMOTE:$REMOTE_DIR/node_modules/shared/package.json"
 
+# The new code may expect columns the served DB doesn't have yet; boot adds them.
+echo "🗄️  Preparing the database…"
+$SSH "$REMOTE" "cd '$REMOTE_DIR' && node dist/boot.js"
+
 # The server watches this file and exits when it changes; the NFSN daemon then
 # relaunches it on the new release (see backend/src/index.ts).
 echo "🔄 Restarting…"

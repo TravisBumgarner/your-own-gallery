@@ -44,6 +44,13 @@ export function describeFilters(filters: PhotoFilters): ChipDescriptor[] {
       clear: { contentSearch: undefined },
     });
   }
+  if (filters.mediaType) {
+    chips.push({
+      label: filters.mediaType === 'video' ? 'Videos' : 'Photos',
+      icon: filters.mediaType === 'video' ? 'videocam' : 'photo',
+      clear: { mediaType: undefined },
+    });
+  }
   if (filters.folder) {
     chips.push({
       label: shortenFolder(filters.folder),

@@ -1,6 +1,9 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import Database from 'better-sqlite3';
 import dotenv from 'dotenv';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { createStorage, KEYS } from 'shared/storage';
 
 // Load .env relative to this file (src/boot.ts or dist/boot.js → ../.env), not
@@ -43,6 +46,16 @@ async function main() {
   const version = (await storage.get(KEYS.dbLatest())).toString().trim();
   console.log(`boot: pulling read-only DB ${version} -> ${dbPath}`);
   await storage.getToFile(KEYS.dbVersion(version), dbPath);
+  // The snapshot may predate this code (app deploys and photo publishes are
+  // separate), so add any columns it's missing. Only touches the local copy.
+  const sqlite = new Database(dbPath);
+  migrate(drizzle(sqlite), {
+    migrationsFolder: path.join(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../drizzle',
+    ),
+  });
+  sqlite.close();
   console.log('boot: DB ready.');
 }
 

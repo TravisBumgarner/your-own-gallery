@@ -7,9 +7,12 @@ import type { Step } from './steps.js';
 
 type Status = 'pending' | 'running' | 'done' | 'failed' | 'skipped' | 'stopped';
 
+// A task you told to stop (offline-processing/src/tag-preview.ts).
+const STOPPED_EXIT_CODE = 75;
 // Mirror offline-processing/src/progress.ts — tasks emit these sentinel lines.
 const STATUS_PREFIX = '@@PG_STATUS@@';
 const SUMMARY_PREFIX = '@@PG_SUMMARY@@';
+const NOTE_PREFIX = '@@PG_NOTE@@';
 
 /** Runs a list of steps sequentially, showing a live checklist. Each step shows
  * a live status while running and a one-line summary once done (both emitted by
@@ -22,11 +25,17 @@ export function Runner({
   steps,
   onDone,
   onStop,
+  onFail,
+  onNote,
 }: {
   steps: Step[];
   onDone: () => void;
   /** Called after the user presses q to stop the run (returns to the menu). */
   onStop?: () => void;
+  /** Called when a step fails, with its last output. Omit to exit the app. */
+  onFail?: (output: string) => void;
+  /** Called with each line a task wants kept on screen after the run. */
+  onNote?: (line: string) => void;
 }) {
   const { exit } = useApp();
   const [statuses, setStatuses] = useState<Status[]>(
@@ -81,6 +90,10 @@ export function Runner({
             setSummaryAt(i, summary);
             return;
           }
+          if (line.startsWith(NOTE_PREFIX)) {
+            onNote?.(line.slice(NOTE_PREFIX.length + 1));
+            return;
+          }
           // Raw task output: kept for failure scrollback, and shown live as a
           // rolling tail under the running step.
           tail.push(line);
@@ -88,7 +101,7 @@ export function Runner({
           setTailLines(tail.slice(-8));
         });
         // User pressed q (killAll ended the step) → stop gracefully, skip the rest.
-        if (stopping.current) {
+        if (stopping.current || code === STOPPED_EXIT_CODE) {
           setStatus(i, 'stopped');
           for (let j = i + 1; j < steps.length; j++) setStatus(j, 'skipped');
           setTimeout(() => (onStop ? onStop() : exit()), 50);
@@ -99,6 +112,10 @@ export function Runner({
         } else {
           setStatus(i, 'failed');
           for (let j = i + 1; j < steps.length; j++) setStatus(j, 'skipped');
+          if (onFail) {
+            setTimeout(() => onFail(tail.slice(-6).join('\n')), 50);
+            return;
+          }
           // Surface the failure to the scrollback (persists after the TUI clears).
           console.error(
             `\n─── "${steps[i].id}" failed — last output ───\n${tail.join('\n')}\n`,
@@ -109,7 +126,7 @@ export function Runner({
       }
       setTimeout(() => onDone(), 50);
     })();
-  }, [steps, exit, onDone, onStop]);
+  }, [steps, exit, onDone, onStop, onFail, onNote]);
 
   const glyph = (s: Status) =>
     s === 'done'

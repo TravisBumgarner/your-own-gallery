@@ -28,6 +28,21 @@ const dockerInstalled = () =>
   spawnSync('docker', ['--version'], { stdio: 'ignore' }).status === 0;
 const dockerUp = () =>
   spawnSync('docker', ['info'], { stdio: 'ignore' }).status === 0;
+// Live text beside the running step.
+const status = (msg: string) => console.log(`@@PG_STATUS@@ ${msg}`);
+
+/** Whether the detection container is still up, and the last of its log. */
+function visionState(): { running: boolean; log: string } {
+  const compose = (...args: string[]) =>
+    spawnSync('docker', ['compose', ...args], { cwd: OP_DIR, encoding: 'utf8' });
+  const up = compose('ps', '--status', 'running', '--quiet', 'vision-server');
+  const logs = compose('logs', '--no-log-prefix', '--tail', '20', 'vision-server');
+  return {
+    // Docker itself not answering for a moment isn't the container stopping.
+    running: up.status !== 0 || up.stdout.trim() !== '',
+    log: `${logs.stdout ?? ''}${logs.stderr ?? ''}`.trim(),
+  };
+}
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Best-effort launch of Docker per platform (still need to poll until up). */
@@ -104,8 +119,10 @@ async function main() {
 
   // Confirm it's actually serving (models load on startup) so a broken start is
   // caught now, up front — not hours later at detect-faces.
-  console.log('Waiting for detection service to be ready…');
-  for (let i = 0; i < 90; i++) {
+  // The first start downloads the face model, which can take many minutes, so
+  // keep waiting for as long as it's still running.
+  const giveUpAt = Date.now() + 60 * 60 * 1000;
+  while (Date.now() < giveUpAt) {
     try {
       const res = await fetch(`${host}/health`, {
         signal: AbortSignal.timeout(2000),
@@ -117,11 +134,22 @@ async function main() {
     } catch {
       // not up yet
     }
+    const { running, log } = visionState();
+    if (!running) {
+      console.error('The detection service stopped while starting:');
+      console.error(log.split(/[\r\n]+/).slice(-5).join('\n'));
+      process.exit(1);
+    }
+    const percent = log.match(/\d+%(?=\|)/g)?.pop();
+    // At 100% it's unpacking and loading.
+    status(
+      percent && percent !== '100%'
+        ? `downloading the face model (first time only) · ${percent}`
+        : 'loading the face model',
+    );
     await sleep(2000);
   }
-  console.error(
-    'Detection service did not become healthy. Check: docker compose logs vision-server',
-  );
+  console.error('The detection service still isn’t ready after an hour.');
   process.exit(1);
 }
 

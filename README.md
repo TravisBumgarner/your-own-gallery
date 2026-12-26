@@ -25,9 +25,10 @@ Built with Expo (React Native + web), Express + Drizzle, and SQLite. Managed via
 
 **Prerequisites**
 
-- **Node.js 20+** — runs the orchestrator and the whole pipeline natively
-- **Ollama** (optional) — only for text/semantic tagging. Install natively from <https://ollama.com> (Docker Ollama has no GPU on macOS)
-- **Docker** (optional) — only for face/dog detection; the orchestrator starts that one container on demand
+- **Node.js 22+** — runs the orchestrator and the whole pipeline natively
+- **Docker** — for face/dog detection; have it running, and the script starts that one container
+- **ffmpeg** — for videos: `brew install ffmpeg`
+- **Ollama** — for tagging; the script installs it (with Homebrew) if tagging runs on this computer
 
 **Run**
 
@@ -37,15 +38,12 @@ cd your-own-gallery
 ./ingest-and-sync
 ```
 
-That's it. The first run walks setup (tagging model, gallery password) and saves your answers; re-runs remember them. Then point it at a Lightroom export: it checks your setup, processes the photos, lets you name faces, and publishes them to your site. If it stops partway, run it again and choose resume. The browsable output (read-only DB + images + thumbnails) lands in `data/`.
-
-> Windows: run `pwsh ./ingest-and-sync.ps1` instead of the shell script.
+That's it. Point it at your pictures folder and say where tagging runs (your last answers are filled in): it checks everything works, processes the photos, lets you name faces, and publishes them to your site. If it stops partway, run it again and choose resume. The browsable output (read-only DB + images + thumbnails) lands in `data/`.
 
 ## Configuration
 
-`./ingest-and-sync` writes both config files for you — `offline-processing/.cli-cache`
-(pipeline) and `backend/.env` (serving). You don't edit them by hand. For the
-server's own `.env` see **[`deploy/README.md`](deploy/README.md)**.
+`./ingest-and-sync` remembers your answers in `offline-processing/.cli-cache`; you
+don't edit it by hand. For the server's own `.env` see **[`deploy/README.md`](deploy/README.md)**.
 
 ## Ingestion
 
