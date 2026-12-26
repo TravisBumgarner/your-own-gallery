@@ -1,9 +1,7 @@
 import {
-  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
@@ -126,33 +124,6 @@ const INGEST_DB = path.join(DATA_DIR, 'ingest.sqlite');
 // (<DESTINATION_DIRECTORY>/../models/…) so the prefetch step and the server
 // share one copy instead of each downloading their own.
 const MODEL_CACHE_DIR = path.join(DATA_DIR, 'models', 'bge-small-en-v1.5');
-
-// TEMPORARY (remove after the testing push): wipe ALL local state back to a
-// fresh-checkout state so an end-to-end run can be repeated from zero. Removes
-// config (.cli-cache, backend/.env), remembered selections, the whole data dir
-// (ingest/served DBs, published output, model cache), and the shutdown marker.
-// Does NOT touch node_modules or any remote/bucket data.
-export function nukeEverything(): string[] {
-  const targets = [
-    CLI_CACHE,
-    BACKEND_ENV,
-    path.join(ROOT, '.orchestrator-prefs.json'),
-    DATA_DIR,
-    path.join(os.tmpdir(), 'photo-gallery-cleanup.json'),
-  ];
-  const removed: string[] = [];
-  for (const p of targets) {
-    try {
-      if (existsSync(p)) {
-        rmSync(p, { recursive: true, force: true });
-        removed.push(p);
-      }
-    } catch {
-      // best-effort
-    }
-  }
-  return removed;
-}
 
 /** Name of the post-ingest archive subfolder (mirrors scan.ts). */
 const ARCHIVE_DIR_NAME = '_already_processed';

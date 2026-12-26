@@ -3,18 +3,8 @@ import React from 'react';
 import { render } from 'ink';
 import { App } from './App.js';
 import { resetCleanup, stopServices } from './cleanup.js';
-import { ensureConfig, migrateConfig, nukeEverything } from './configFiles.js';
+import { ensureConfig, migrateConfig } from './configFiles.js';
 import { killAll } from './exec.js';
-
-// TEMPORARY testing flag (remove later): reset to a fresh-checkout state, then
-// continue into a clean first-run setup. Handled before anything reads config.
-if (process.argv.includes('--nuke-everything')) {
-  const removed = nukeEverything();
-  console.log('🧨  --nuke-everything: reset to a fresh state (temporary flag).');
-  if (removed.length) for (const p of removed) console.log(`   removed ${p}`);
-  else console.log('   (nothing to remove — already clean)');
-  console.log('');
-}
 
 // Tell pipeline tasks they're driven by this UI, so progress.ts emits structured
 // status/summary lines the Runner renders (instead of plain-text logging).
@@ -37,7 +27,6 @@ if (args.includes('--help') || args.includes('-h')) {
 
 Usage:
   ./ingest-and-sync            Run the Source → Process → Sync wizard
-  ./ingest-and-sync --nuke-everything   TEMP: wipe all local state, start fresh
   ./ingest-and-sync --help     Show this help
 
 Your answers are remembered — just press enter through them.`);

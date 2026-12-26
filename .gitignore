@@ -28,7 +28,6 @@ db_backups/
 **/.tamagui/
 
 # Local MVP working data + built web frontend
-.mvp/
 backend/frontend-dist/
 
 # Orchestrator remembered selections
