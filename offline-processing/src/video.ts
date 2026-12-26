@@ -137,7 +137,9 @@ export async function videoFrame(
   duration: number,
   position: number,
 ): Promise<Buffer> {
-  // A very short clip may have no frame that late, so fall back to the first.
+  // The picture can end before the sound does, leaving no frame that late, so
+  // fall back to the first. Some ffmpeg versions call that an error.
+  let error: unknown;
   for (const at of [duration * position, 0]) {
     const { stdout } = await execFileP(
       'ffmpeg',
@@ -149,8 +151,11 @@ export async function videoFrame(
         '-f', 'image2pipe', '-c:v', 'mjpeg', '-',
       ],
       { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 },
-    );
+    ).catch((err) => {
+      error = err;
+      return { stdout: Buffer.alloc(0) };
+    });
     if (stdout.length > 0) return stdout;
   }
-  throw new Error(`no frame could be read from ${file}`);
+  throw new Error(`no frame could be read from ${file}`, { cause: error });
 }
