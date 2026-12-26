@@ -25,6 +25,36 @@ SSH_KEY="${DEPLOY_SSH_KEY:-}"; SSH_KEY="${SSH_KEY/#\~/$HOME}"
 KEYOPT=""; [ -n "$SSH_KEY" ] && KEYOPT="-i $SSH_KEY"
 RSH="ssh $KEYOPT -o ConnectTimeout=15"
 LOCAL_OUT="$ROOT/data/out"
+STATUS="@@PG_STATUS@@"
+
+# rsync <from> <to>, showing progress over the whole upload, not file by file.
+upload() {
+  local todo
+  echo "$STATUS working out what to upload"
+  # "<files> <bytes>" still to send.
+  todo="$(rsync -an -e "$RSH" --timeout=300 --out-format='%l %n' "$1" "$2" |
+    awk '!/\/$/ { n++; b += $1 } END { printf "%d %.0f", n, b }')"
+  rsync -azP -e "$RSH" --timeout=300 "$1" "$2" | tr -u '\r' '\n' |
+    awk -v todo="$todo" -v tag="$STATUS" '
+      function clock() { srand(); return srand() }
+      BEGIN { split(todo, t, " "); files = t[1]; bytes = t[2]; began = clock() }
+      $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+%$/ {
+        got = sent + $1
+        if (/xfer#/) { sent = got; done++ }
+        now = clock()
+        if (now == shown && done < files) next
+        shown = now
+        if (got > bytes) got = bytes
+        line = sprintf("%d%% · %d / %d files · %.2f / %.2f GB", bytes ? 100 * got / bytes : 100, done, files, got / 1e9, bytes / 1e9)
+        rate = now - began > 5 ? got / (now - began) : 0
+        if (rate > 0) {
+          left = (bytes - got) / rate
+          line = line sprintf(" · %.1f MB/s · %s left", rate / 1e6, left < 90 ? int(left) "s" : int(left / 60 + 0.5) " min")
+        }
+        print tag, line
+        fflush()
+      }'
+}
 
 # Nothing to publish if the pipeline hasn't published locally yet.
 if [ ! -f "$LOCAL_OUT/db/latest" ]; then
@@ -59,18 +89,18 @@ ssh $KEYOPT "$REMOTE" "mkdir -p '$REMOTE_DIR/data/out'"
 
 # Adds new + updates changed files; never deletes anything on the server.
 echo "🖼️  Publishing $LOCAL_OUT → $REMOTE:$REMOTE_DIR/data/out …"
-rsync -azPh -e "$RSH" --timeout=300 "$LOCAL_OUT/" "$REMOTE:$REMOTE_DIR/data/out/"
+upload "$LOCAL_OUT/" "$REMOTE:$REMOTE_DIR/data/out/"
 
 # The text-embedding model (~33MB) content search embeds each query with. Shipped
 # so the host never has to fetch it from HuggingFace on first search.
 if [ -d data/models/bge-small-en-v1.5 ]; then
   echo "🧠 Syncing text-embedding model…"
   ssh $KEYOPT "$REMOTE" "mkdir -p '$REMOTE_DIR/data/models'"
-  rsync -azPh -e "$RSH" --timeout=300 data/models/bge-small-en-v1.5/ \
+  upload data/models/bge-small-en-v1.5/ \
     "$REMOTE:$REMOTE_DIR/data/models/bge-small-en-v1.5/"
 fi
 
-echo "🗄️  Loading the read-only DB on the host…"
+echo "$STATUS loading the new database on the site"
 ssh $KEYOPT "$REMOTE" "cd '$REMOTE_DIR' && node dist/boot.js"
 
 # Prune stale DB artifacts on the host. publish.ts prunes these locally, but the
