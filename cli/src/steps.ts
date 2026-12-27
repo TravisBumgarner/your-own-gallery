@@ -68,7 +68,7 @@ function serverScript(id: string, label: string, args: string[]): Step {
 
 /** Send the published gallery to the site and restart it. */
 export function pushStep(): Step {
-  return serverScript('push', 'Upload to your site', ['deploy/push.sh']);
+  return serverScript('push', 'Update your site', ['deploy/push.sh']);
 }
 
 /** Move photos from an import-from folder into the staging inbox. */
@@ -178,5 +178,5 @@ export function publishStep(): Step {
  * DESTINATION_DIRECTORY, but the only thing that gets media to a remote store —
  * without it, a non-collocated gallery 404s every photo. */
 export function syncMediaStep(): Step {
-  return task('sync-media', 'Syncing media');
+  return task('upload-media', 'Upload photos and videos');
 }

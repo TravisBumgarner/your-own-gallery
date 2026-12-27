@@ -20,7 +20,13 @@ function fileNameFor(photo: Photo): string {
  */
 export async function downloadPhoto(photo: Photo): Promise<void> {
   const url = imageUrl(photo.originalPath);
-  const res = await fetch(url, { credentials: 'include' });
+  const res = await fetch(url, {
+    // The site sends this on to R2, which refuses requests with cookies. Only
+    // local dev, where the backend is another origin, has to ask for them.
+    credentials: url.startsWith('/') ? 'same-origin' : 'include',
+    // A copy cached for display can't be read by scripts.
+    cache: 'no-store',
+  });
   if (!res.ok) throw new Error(`Download failed (${res.status})`);
   const blob = await res.blob();
   const objectUrl = URL.createObjectURL(blob);

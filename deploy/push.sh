@@ -1,10 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
-# Publish the gallery output (data/out: media + labels.json + the fat ingestion
-# DB + the slim serving DB) UP to a NearlyFreeSpeech host — the inverse of
-# pull.sh, and the data half of a deploy. Run it after processing to push new
-# photos + the rebuilt DB WITHOUT re-deploying the app code. It reloads the
+# Publish the gallery's databases and labels (data/out, minus the photos) UP to a
+# NearlyFreeSpeech host — the inverse of pull.sh, and the data half of a deploy.
+# The photos go to R2 just before this (offline-processing/src/media.ts). Run it
+# after processing, WITHOUT re-deploying the app code. It reloads the
 # read-only serving DB on the host, then restarts the server on the new release.
 #
 # The app must already be deployed (deploy.sh) — this runs its dist/boot.js to
@@ -32,9 +32,9 @@ upload() {
   local todo
   echo "$STATUS working out what to upload"
   # "<files> <bytes>" still to send.
-  todo="$(rsync -an -e "$RSH" --timeout=300 --out-format='%l %n' "$1" "$2" |
+  todo="$(rsync -an -e "$RSH" --timeout=300 --exclude /images --exclude /thumbnails --out-format='%l %n' "$1" "$2" |
     awk '!/\/$/ { n++; b += $1 } END { printf "%d %.0f", n, b }')"
-  rsync -azP -e "$RSH" --timeout=300 "$1" "$2" | tr -u '\r' '\n' |
+  rsync -azP -e "$RSH" --timeout=300 --exclude /images --exclude /thumbnails "$1" "$2" | tr -u '\r' '\n' |
     awk -v todo="$todo" -v tag="$STATUS" '
       function clock() { srand(); return srand() }
       BEGIN { split(todo, t, " "); files = t[1]; bytes = t[2]; began = clock() }

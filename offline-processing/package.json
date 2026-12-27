@@ -22,7 +22,8 @@
     "restore": "tsx src/restore.ts",
     "reapply-labels": "tsx src/reapply-labels.ts",
     "publish": "tsx src/publish.ts",
-    "sync-media": "tsx src/sync-media.ts"
+    "media": "tsx src/media.ts",
+    "upload-media": "tsx src/media.ts push"
   },
   "dependencies": {
     "blurhash": "^2.0.5",

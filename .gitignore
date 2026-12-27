@@ -47,3 +47,6 @@ offline-processing/sds/
 *.sqlite
 *.sqlite-journal
 *.sqlite-wal
+
+# Cloudflare R2 keys
+.r2.env

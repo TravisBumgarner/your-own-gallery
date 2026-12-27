@@ -346,7 +346,7 @@ async function cleanupStaleLocalRows(
 
     // Never prune when the images dir is empty. The far likelier cause is media
     // that hasn't landed locally yet (a DB-only restore from the bucket, before
-    // sync-media runs) than a library the user genuinely emptied. Pruning here
+    // upload-media runs) than a library the user genuinely emptied. Pruning here
     // would delete every just-restored row, cascade-orphan faces/dogs, and make
     // the next publish abort on verifySlim "zero photos" — destroying the exact
     // compute the restore existed to preserve.

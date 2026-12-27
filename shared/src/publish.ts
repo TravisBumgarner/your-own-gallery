@@ -47,7 +47,7 @@ type Row = Record<string, unknown>;
  *      re-clustering)
  *   3. a slim, embedding-free DB snapshot + a `latest` pointer (for serving)
  *
- * Media (images/thumbnails) is published separately via syncMediaToStorage.
+ * Media (images/thumbnails) is published separately, to R2 (offline-processing/src/media.ts).
  */
 export async function publishToStorage(
   opts: PublishOptions,

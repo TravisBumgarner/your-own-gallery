@@ -14,7 +14,7 @@
     "./labels": "./src/labels.ts",
     "./publish": "./src/publish.ts",
     "./rebuild": "./src/rebuild.ts",
-    "./sync": "./src/sync.ts"
+    "./r2": "./src/r2.ts"
   },
   "dependencies": {
     "@huggingface/tokenizers": "^0.1.3",
