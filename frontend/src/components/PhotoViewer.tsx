@@ -40,6 +40,7 @@ import { downloadPhoto } from '../lib/download';
 import type { Photo } from '../lib/types';
 import { formatDuration, isVideo } from '../lib/video';
 import { FONT_SIZES, SPACING } from '../styles/styleConsts';
+import { formatCameraName } from '../utils/format';
 import type { Palette } from '../styles/usePalette';
 import { useTheme } from '../styles/useTheme';
 import { useMountTransition } from './AnimatedDialog';
@@ -74,14 +75,6 @@ interface PhotoViewerProps {
   onNavigate: (direction: 'prev' | 'next') => void;
   onSelectPhoto: (photo: Photo) => void;
 }
-
-const LABEL_COLORS: Record<string, string> = {
-  Red: '#f44336',
-  Yellow: '#ffeb3b',
-  Green: '#4caf50',
-  Blue: '#2196f3',
-  Purple: '#9c27b0',
-};
 
 function formatAspectRatio(ratio: number | null | undefined): string {
   if (ratio == null) return 'N/A';
@@ -1065,23 +1058,13 @@ function MetadataPanel({
           {photo.filename}
         </Text>
 
-        {(photo.rating || (photo.label && LABEL_COLORS[photo.label])) && (
-          <View style={styles.inlineRow}>
-            {photo.rating ? (
-              <StarRating rating={photo.rating} palette={palette} />
-            ) : null}
-            {photo.label && LABEL_COLORS[photo.label] ? (
-              <LabelChip label={photo.label} />
-            ) : null}
-          </View>
-        )}
 
         {photo.camera && (
           <Text
             style={[styles.value, { color: palette.textPrimary }]}
             numberOfLines={1}
           >
-            {photo.camera}
+            {formatCameraName(photo.camera)}
           </Text>
         )}
         {photo.lens && (
@@ -1122,54 +1105,6 @@ function MetadataPanel({
         </ScrollView>
       </View>
     </Animated.View>
-  );
-}
-
-function StarRating({
-  rating,
-  palette,
-}: {
-  rating: number | null | undefined;
-  palette: Palette;
-}) {
-  if (!rating) {
-    return (
-      <Text style={[styles.value, { color: palette.textPrimary }]}>N/A</Text>
-    );
-  }
-  return (
-    <View style={{ flexDirection: 'row' }}>
-      {[1, 2, 3, 4, 5].map((i) => (
-        <MaterialIcons
-          key={i}
-          name={i <= rating ? 'star' : 'star-border'}
-          size={18}
-          color={i <= rating ? palette.primary : palette.textSecondary}
-        />
-      ))}
-    </View>
-  );
-}
-
-function LabelChip({ label }: { label: string | null | undefined }) {
-  const theme = useTheme();
-  const palette = theme.colors;
-  if (!label || !LABEL_COLORS[label]) {
-    return (
-      <Text style={[styles.value, { color: palette.textPrimary }]}>N/A</Text>
-    );
-  }
-  const bg = LABEL_COLORS[label];
-  const fg = label === 'Yellow' ? '#000' : '#fff';
-  return (
-    <View
-      style={[
-        styles.chip,
-        { backgroundColor: bg, borderRadius: theme.radius.chip },
-      ]}
-    >
-      <Text style={[styles.chipText, { color: fg }]}>{label}</Text>
-    </View>
   );
 }
 
@@ -1259,11 +1194,6 @@ const styles = StyleSheet.create({
   },
   value: {
     fontSize: FONT_SIZES.SMALL,
-  },
-  inlineRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.SMALL,
   },
   chip: {
     paddingHorizontal: SPACING.SMALL,

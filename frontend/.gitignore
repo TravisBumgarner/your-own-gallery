@@ -21,9 +21,6 @@ expo-env.d.ts
 # Tamagui (generated config/cache)
 .tamagui/
 
-# Skia web — CanvasKit wasm copied from canvaskit-wasm by `setup-skia-web`
-/public/canvaskit.wasm
-
 # Metro
 .metro-health-check*
 

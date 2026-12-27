@@ -32,8 +32,6 @@ function seedPhotos() {
       shutterSpeed: '1/250',
       aperture: 1.8,
       focalLength: 50,
-      rating: 4,
-      label: 'Green',
       keywords: '["landscape","sunset"]',
       fileSize: 12000000,
       mimeType: 'image/jpeg',
@@ -58,8 +56,6 @@ function seedPhotos() {
       shutterSpeed: '1/125',
       aperture: 2.8,
       focalLength: 24,
-      rating: 3,
-      label: 'Blue',
       keywords: '["urban","city"]',
       fileSize: 8000000,
       mimeType: 'image/jpeg',
@@ -84,15 +80,13 @@ function seedPhotos() {
       shutterSpeed: '1/500',
       aperture: 1.8,
       focalLength: 85,
-      rating: 5,
-      label: 'Red',
       keywords: '["portrait","people"]',
       fileSize: 15000000,
       mimeType: 'image/jpeg',
     })
     .run();
 
-  // Photo 4: Canon, 70mm, Jun 2024 (Saturday), square 1:1, no rating
+  // Photo 4: Canon, 70mm, Jun 2024 (Saturday), square 1:1
   db.insert(photos)
     .values({
       uuid: 'ddd-444',
@@ -110,8 +104,6 @@ function seedPhotos() {
       shutterSpeed: '1/60',
       aperture: 5.6,
       focalLength: 70,
-      rating: null,
-      label: null,
       keywords: '["food","macro"]',
       fileSize: 6000000,
       mimeType: 'image/jpeg',
@@ -218,24 +210,6 @@ describe('buildFilterConditions', () => {
     expect(rows.length).toBe(2);
   });
 
-  it('filters by minimum rating', () => {
-    const condition = buildFilterConditions({ rating: 4 });
-    expect(condition).toBeDefined();
-
-    const rows = db.select().from(photos).where(condition).all();
-    expect(rows.length).toBe(2);
-    expect(rows.every((r) => r.rating! >= 4)).toBe(true);
-  });
-
-  it('filters by label', () => {
-    const condition = buildFilterConditions({ label: 'Green' });
-    expect(condition).toBeDefined();
-
-    const rows = db.select().from(photos).where(condition).all();
-    expect(rows.length).toBe(1);
-    expect(rows[0].label).toBe('Green');
-  });
-
   it('filters by keyword', () => {
     const condition = buildFilterConditions({ keyword: 'landscape' });
     expect(condition).toBeDefined();
@@ -288,7 +262,7 @@ describe('buildFilterConditions', () => {
   it('combines multiple filters with AND logic', () => {
     const condition = buildFilterConditions({
       camera: 'NIKON Z 6_2',
-      rating: 5,
+      maxIso: 100,
     });
     expect(condition).toBeDefined();
 
@@ -417,11 +391,10 @@ describe('GET /photos/stats response shape', () => {
       'apertureDistribution',
       'isoDistribution',
       'aspectRatioDistribution',
-      'ratingDistribution',
       'shutterSpeedDistribution',
       'photosByDayOfWeek',
       'photosByHourOfDay',
     ];
-    expect(expectedKeys.length).toBe(12);
+    expect(expectedKeys.length).toBe(11);
   });
 });

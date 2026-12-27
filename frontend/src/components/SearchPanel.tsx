@@ -27,6 +27,7 @@ import type { PhotoFilters } from '../lib/types';
 import { FONT_SIZES, SPACING } from '../styles/styleConsts';
 import type { Palette } from '../styles/usePalette';
 import { useTheme } from '../styles/useTheme';
+import { formatCameraName } from '../utils/format';
 import Collapsible from './Collapsible';
 
 /** Recents shown before the "show more" row takes over. */
@@ -409,7 +410,9 @@ export default function SearchPanel({
           style={[styles.optionText, { color: palette.textPrimary }]}
           numberOfLines={1}
         >
-          {entry.value}
+          {entry.kind === 'camera'
+            ? formatCameraName(entry.value)
+            : entry.value}
         </Text>
       </Pressable>
       <Pressable
@@ -653,7 +656,9 @@ function SuggestionRow({
         style={[styles.optionText, { color: palette.textPrimary }]}
         numberOfLines={1}
       >
-        {suggestion.value}
+        {suggestion.kind === 'camera'
+          ? formatCameraName(suggestion.value)
+          : suggestion.value}
       </Text>
     </Pressable>
   );

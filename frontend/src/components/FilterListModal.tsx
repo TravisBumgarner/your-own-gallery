@@ -7,7 +7,10 @@ import { useTheme } from '../styles/useTheme';
 import AnimatedDialog from './AnimatedDialog';
 
 export interface FilterListOption {
+  /** The stored value: what gets filtered on and sorted by. */
   label: string;
+  /** Text shown instead of `label`, when the stored value reads badly. */
+  display?: string;
   count?: number;
 }
 
@@ -167,7 +170,7 @@ export default function FilterListModal({
                     ]}
                     numberOfLines={1}
                   >
-                    {opt.label}
+                    {opt.display ?? opt.label}
                   </Text>
                   {opt.count != null ? (
                     <Text

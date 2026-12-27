@@ -1,34 +1,72 @@
-import { MaterialIcons } from '@expo/vector-icons';
-import type React from 'react';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import type { PhotoFilters } from '../lib/types';
-import { FONT_SIZES, SPACING } from '../styles/styleConsts';
+import { SPACING } from '../styles/styleConsts';
 import { useTheme } from '../styles/useTheme';
+import {
+  formatApertureRange,
+  formatCameraName,
+  formatDay,
+  formatDayRange,
+  formatFocalLengthRange,
+  formatIsoRange,
+  formatMonth,
+  formatPhotoCount,
+} from '../utils/format';
 import Collapsible from './Collapsible';
-
-interface ActiveFilterChipsProps {
-  filters: PhotoFilters;
-  onClear: (changed: Partial<PhotoFilters>) => void;
-}
-
-type IconName = React.ComponentProps<typeof MaterialIcons>['name'];
+import { AppText, Button, Chip, type IconName } from './ui';
 
 export interface ChipDescriptor {
   label: string;
   icon?: IconName;
+  /** The filter change that removes just this constraint. */
   clear: Partial<PhotoFilters>;
 }
 
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function splitList(value: string | undefined): string[] {
+  return value ? value.split(',').filter(Boolean) : [];
+}
+
+function removeFromList(
+  current: string | undefined,
+  value: string,
+): string | undefined {
+  return (
+    splitList(current)
+      .filter((v) => v !== value)
+      .join(',') || undefined
+  );
+}
+
+function shortenFolder(folder: string): string {
+  const parts = folder.split('/').filter(Boolean);
+  if (parts.length <= 2) return parts.join('/');
+  return `.../${parts.slice(-2).join('/')}`;
+}
+
 /**
- * Flattens the filter object into one dismissible chip per active constraint.
- * Exported so the empty state can offer the same per-filter escape hatches
- * without re-deriving what's active.
+ * Flattens the filter object into one removable chip per active constraint.
+ * Labels say what the value is ("Pictured: beach", "Dec 2026"), since a
+ * chip is read out of context.
  */
 export function describeFilters(filters: PhotoFilters): ChipDescriptor[] {
   const chips: ChipDescriptor[] = [];
+
+  /** One chip per entry of a comma-separated filter. */
+  const each = (
+    key: 'camera' | 'lens' | 'people' | 'dogs' | 'keyword',
+    describe: (value: string) => { label: string; icon?: IconName },
+  ) => {
+    for (const value of splitList(filters[key])) {
+      chips.push({
+        ...describe(value),
+        clear: { [key]: removeFromList(filters[key], value) },
+      });
+    }
+  };
 
   if (filters.search) {
     chips.push({
@@ -37,11 +75,49 @@ export function describeFilters(filters: PhotoFilters): ChipDescriptor[] {
       clear: { search: undefined },
     });
   }
+  if (filters.filename) {
+    chips.push({
+      label: `File: ${filters.filename}`,
+      icon: 'insert-drive-file',
+      clear: { filename: undefined },
+    });
+  }
   if (filters.contentSearch) {
     chips.push({
-      label: filters.contentSearch,
+      label: `Pictured: ${filters.contentSearch}`,
       icon: 'auto-awesome',
       clear: { contentSearch: undefined },
+    });
+  }
+  each('people', (label) => ({ label, icon: 'person' }));
+  each('dogs', (label) => ({ label, icon: 'pets' }));
+  each('keyword', (label) => ({ label, icon: 'label' }));
+  if (filters.folder) {
+    chips.push({
+      label: shortenFolder(filters.folder),
+      icon: 'folder',
+      clear: { folder: undefined },
+    });
+  }
+  if (filters.startDate || filters.endDate) {
+    chips.push({
+      label: formatDayRange(filters.startDate, filters.endDate),
+      icon: 'event',
+      clear: { startDate: undefined, endDate: undefined },
+    });
+  }
+  for (const value of splitList(filters.selectedMonths)) {
+    chips.push({
+      label: formatMonth(value),
+      icon: 'event',
+      clear: { selectedMonths: removeFromList(filters.selectedMonths, value) },
+    });
+  }
+  for (const value of splitList(filters.selectedDates)) {
+    chips.push({
+      label: formatDay(value),
+      icon: 'event',
+      clear: { selectedDates: removeFromList(filters.selectedDates, value) },
     });
   }
   if (filters.mediaType) {
@@ -51,309 +127,145 @@ export function describeFilters(filters: PhotoFilters): ChipDescriptor[] {
       clear: { mediaType: undefined },
     });
   }
-  if (filters.folder) {
+  for (const value of splitList(filters.orientation)) {
     chips.push({
-      label: shortenFolder(filters.folder),
-      icon: 'folder',
-      clear: { folder: undefined },
+      label: capitalize(value),
+      clear: { orientation: removeFromList(filters.orientation, value) },
     });
   }
-  if (filters.label) {
-    chips.push({ label: filters.label, clear: { label: undefined } });
-  }
-  if (filters.rating !== undefined) {
+  for (const value of splitList(filters.aspectRatio)) {
     chips.push({
-      label: `${filters.rating}`,
-      icon: 'star',
-      clear: { rating: undefined },
+      label: `Ratio ${value}`,
+      clear: { aspectRatio: removeFromList(filters.aspectRatio, value) },
     });
   }
-  if (filters.camera) {
-    filters.camera
-      .split(',')
-      .filter(Boolean)
-      .forEach((value) => {
-        chips.push({
-          label: value,
-          icon: 'camera-alt',
-          clear: {
-            camera: removeFromList(filters.camera, value),
-          },
-        });
-      });
+  each('camera', (value) => ({
+    label: formatCameraName(value),
+    icon: 'camera-alt',
+  }));
+  each('lens', (label) => ({ label, icon: 'camera' }));
+  const iso = formatIsoRange(filters.minIso, filters.maxIso);
+  if (iso) {
+    chips.push({ label: iso, clear: { minIso: undefined, maxIso: undefined } });
   }
-  if (filters.lens) {
-    filters.lens
-      .split(',')
-      .filter(Boolean)
-      .forEach((value) => {
-        chips.push({
-          label: value,
-          clear: {
-            lens: removeFromList(filters.lens, value),
-          },
-        });
-      });
-  }
-  if (filters.people) {
-    filters.people
-      .split(',')
-      .filter(Boolean)
-      .forEach((value) => {
-        chips.push({
-          label: value,
-          icon: 'person',
-          clear: {
-            people: removeFromList(filters.people, value),
-          },
-        });
-      });
-  }
-  if (filters.dogs) {
-    filters.dogs
-      .split(',')
-      .filter(Boolean)
-      .forEach((value) => {
-        chips.push({
-          label: value,
-          icon: 'pets',
-          clear: {
-            dogs: removeFromList(filters.dogs, value),
-          },
-        });
-      });
-  }
-  if (filters.keyword) {
-    filters.keyword
-      .split(',')
-      .filter(Boolean)
-      .forEach((value) => {
-        chips.push({
-          label: value,
-          icon: 'label',
-          clear: {
-            keyword: removeFromList(filters.keyword, value),
-          },
-        });
-      });
-  }
-  if (filters.aspectRatio) {
-    filters.aspectRatio
-      .split(',')
-      .filter(Boolean)
-      .forEach((value) => {
-        chips.push({
-          label: `Ratio ${value}`,
-          clear: {
-            aspectRatio: removeFromList(filters.aspectRatio, value),
-          },
-        });
-      });
-  }
-  if (filters.orientation) {
-    filters.orientation
-      .split(',')
-      .filter(Boolean)
-      .forEach((value) => {
-        chips.push({
-          label: value,
-          clear: {
-            orientation: removeFromList(filters.orientation, value),
-          },
-        });
-      });
-  }
-  if (filters.minIso != null || filters.maxIso != null) {
-    const min = filters.minIso != null ? Math.round(filters.minIso) : '…';
-    const max = filters.maxIso != null ? Math.round(filters.maxIso) : '…';
+  const aperture = formatApertureRange(
+    filters.minAperture,
+    filters.maxAperture,
+  );
+  if (aperture) {
     chips.push({
-      label: `ISO ${min}–${max}`,
-      clear: { minIso: undefined, maxIso: undefined },
-    });
-  }
-  if (filters.minAperture != null || filters.maxAperture != null) {
-    const min =
-      filters.minAperture != null ? formatAperture(filters.minAperture) : '…';
-    const max =
-      filters.maxAperture != null ? formatAperture(filters.maxAperture) : '…';
-    chips.push({
-      label: `f/${min}–f/${max}`,
+      label: aperture,
       clear: { minAperture: undefined, maxAperture: undefined },
     });
   }
-  if (filters.startDate || filters.endDate) {
-    const start = filters.startDate || '…';
-    const end = filters.endDate || '…';
+  const focalLength = formatFocalLengthRange(
+    filters.minFocalLength,
+    filters.maxFocalLength,
+  );
+  if (focalLength) {
     chips.push({
-      label: `${start} → ${end}`,
-      clear: { startDate: undefined, endDate: undefined },
+      label: focalLength,
+      clear: { minFocalLength: undefined, maxFocalLength: undefined },
     });
-  }
-  if (filters.selectedMonths) {
-    filters.selectedMonths
-      .split(',')
-      .filter(Boolean)
-      .forEach((value) => {
-        chips.push({
-          label: value,
-          clear: {
-            selectedMonths: removeFromList(filters.selectedMonths, value),
-          },
-        });
-      });
-  }
-  if (filters.selectedDates) {
-    filters.selectedDates
-      .split(',')
-      .filter(Boolean)
-      .forEach((value) => {
-        chips.push({
-          label: value,
-          clear: {
-            selectedDates: removeFromList(filters.selectedDates, value),
-          },
-        });
-      });
   }
 
   return chips;
 }
 
-function formatAperture(value: number): string {
-  // Aperture f-numbers come back as floats; show at most one decimal (f/1.8, f/8).
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+interface ActiveFilterChipsProps {
+  chips: ChipDescriptor[];
+  /** Number of photos matching the current filters; null until first known. */
+  total: number | null;
+  /** Phones show nothing here; see the bottom bar. */
+  isMobile: boolean;
+  onRemove: (chip: ChipDescriptor) => void;
+  onClearAll: () => void;
 }
 
-function shortenFolder(folder: string): string {
-  const parts = folder.split('/').filter(Boolean);
-  if (parts.length <= 2) return parts.join('/');
-  return `.../${parts.slice(-2).join('/')}`;
-}
-
-function removeFromList(
-  current: string | undefined,
-  value: string,
-): string | undefined {
-  if (!current) return undefined;
-  const next = current
-    .split(',')
-    .filter(Boolean)
-    .filter((v) => v !== value)
-    .join(',');
-  return next || undefined;
-}
-
+/**
+ * The strip above the grid on wide screens: how many photos match, one
+ * removable chip per active filter, and Clear all. It only appears while
+ * filters are on. Phones don't have it: the bottom bar's Search button shows
+ * the search term and its Filters button a count.
+ */
 export default function ActiveFilterChips({
-  filters,
-  onClear,
+  chips,
+  total,
+  isMobile,
+  onRemove,
+  onClearAll,
 }: ActiveFilterChipsProps) {
   const theme = useTheme();
-  const palette = theme.colors;
-  const chips = describeFilters(filters);
+  const { colors } = theme;
+  const countLabel = total === null ? '' : formatPhotoCount(total);
+  const hasChips = chips.length > 0;
 
-  // Keep the last non-empty set so the bar has content to show while its
-  // collapse animation runs after the final filter is cleared. Render-phase
-  // state adjustment, keyed by content so it settles in one extra pass.
+  // Keep the last non-empty set so the desktop strip has content to show
+  // while its collapse animation runs after the final filter is cleared.
+  // Render-phase state adjustment, keyed by content so it settles in one pass.
   const chipsKey = chips.map((c) => c.label).join('|');
   const [lastChips, setLastChips] = useState({ key: chipsKey, chips });
-  if (chips.length > 0 && lastChips.key !== chipsKey) {
+  if (hasChips && lastChips.key !== chipsKey) {
     setLastChips({ key: chipsKey, chips });
   }
-  const shownChips = chips.length > 0 ? chips : lastChips.chips;
 
+  const surface = {
+    backgroundColor: colors.surface,
+    borderBottomWidth: theme.hairline,
+    borderBottomColor: colors.divider,
+  };
+
+  // Phones have no strip: the bar's Search and Filters buttons show what's on.
+  if (isMobile) return null;
+
+  const shownChips = hasChips ? chips : lastChips.chips;
   return (
-    <Collapsible expanded={chips.length > 0} duration={theme.motion.base}>
-      <View
-        style={[
-          styles.bar,
-          {
-            backgroundColor: palette.surface,
-            borderBottomWidth: theme.hairline,
-            borderBottomColor: palette.divider,
-          },
-        ]}
-      >
+    <Collapsible expanded={hasChips} duration={theme.motion.base}>
+      <View style={[styles.desktopBar, surface]}>
+        <AppText variant="label" weight="medium" tabular>
+          {countLabel}
+        </AppText>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.row}
+          style={styles.count}
+          contentContainerStyle={styles.desktopChips}
         >
           {shownChips.map((chip, index) => (
-            <FilterChip
+            <Chip
               key={`${chip.label}-${index}`}
-              chip={chip}
-              onClear={onClear}
+              label={chip.label}
+              icon={chip.icon}
+              onRemove={() => onRemove(chip)}
             />
           ))}
         </ScrollView>
+        <Button
+          label="Clear all"
+          variant="text"
+          size="compact"
+          onPress={onClearAll}
+        />
       </View>
     </Collapsible>
   );
 }
 
-/** One dismissible filter chip. Tapping it clears just that constraint. */
-export function FilterChip({
-  chip,
-  onClear,
-}: {
-  chip: ChipDescriptor;
-  onClear: (changed: Partial<PhotoFilters>) => void;
-}) {
-  const theme = useTheme();
-  const palette = theme.colors;
-  return (
-    <Animated.View
-      entering={FadeIn.duration(theme.motion.fast)}
-      exiting={FadeOut.duration(theme.motion.fast)}
-    >
-      <Pressable
-        onPress={() => onClear(chip.clear)}
-        accessibilityLabel={`Clear filter ${chip.label}`}
-        style={({ pressed }) => [
-          styles.chip,
-          theme.surfaces.chip,
-          { opacity: pressed ? 0.6 : 1 },
-        ]}
-      >
-        {chip.icon && (
-          <MaterialIcons
-            name={chip.icon}
-            size={12}
-            color={palette.textSecondary}
-          />
-        )}
-        <Text
-          numberOfLines={1}
-          style={[styles.chipText, { color: palette.textPrimary }]}
-        >
-          {chip.label}
-        </Text>
-        <MaterialIcons name="close" size={12} color={palette.textSecondary} />
-      </Pressable>
-    </Animated.View>
-  );
-}
-
 const styles = StyleSheet.create({
-  bar: {
+  count: {
+    flex: 1,
+    minWidth: 0,
+  },
+  desktopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.SMALL,
     paddingHorizontal: SPACING.SMALL,
     paddingVertical: SPACING.TINY,
   },
-  row: {
+  desktopChips: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.TINY,
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexShrink: 0,
-    gap: SPACING.TINY,
-    paddingVertical: SPACING.TINY,
-    paddingHorizontal: SPACING.SMALL,
-  },
-  chipText: {
-    fontSize: FONT_SIZES.SMALL,
-    flexShrink: 0,
   },
 });

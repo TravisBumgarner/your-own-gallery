@@ -1,13 +1,12 @@
 import { MaterialIcons } from '@expo/vector-icons';
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
-import { apiFetch } from '../lib/api';
+import { useCatalog } from '../lib/catalog';
 import {
   FILTER_SECTIONS,
   type FilterSectionKey,
-  setAllFilterSectionsExpanded,
   toggleFilterSectionExpanded,
   useSettings,
 } from '../lib/settings';
@@ -15,6 +14,7 @@ import type { PhotoFilters } from '../lib/types';
 import { FONT_SIZES, SPACING } from '../styles/styleConsts';
 import { usePalette } from '../styles/usePalette';
 import { useTheme } from '../styles/useTheme';
+import { formatCameraName } from '../utils/format';
 import Collapsible from './Collapsible';
 import SharedCollapsibleSection from './CollapsibleSection';
 import DateRangeCalendar from './DateRangeCalendar';
@@ -31,16 +31,8 @@ interface FilterPanelProps {
   onFilterChange: (filters: Partial<PhotoFilters>) => void;
 }
 
-const LABEL_OPTIONS = ['Red', 'Yellow', 'Green', 'Blue', 'Purple'];
 const ASPECT_OPTIONS = ['1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16'];
 const ORIENTATION_OPTIONS = ['landscape', 'portrait', 'square'];
-const LABEL_COLORS: Record<string, string> = {
-  Red: '#f44336',
-  Yellow: '#ffeb3b',
-  Green: '#4caf50',
-  Blue: '#2196f3',
-  Purple: '#9c27b0',
-};
 
 const MONTH_NAMES = [
   'January',
@@ -76,10 +68,6 @@ function getSectionActiveCount(
   switch (key) {
     case 'mediaType':
       return filters.mediaType ? 1 : 0;
-    case 'rating':
-      return filters.rating && filters.rating > 0 ? 1 : 0;
-    case 'label':
-      return filters.label ? 1 : 0;
     case 'aspectRatio':
       return filters.aspectRatio ? 1 : 0;
     case 'orientation':
@@ -117,10 +105,6 @@ function getSectionClear(key: FilterSectionKey): Partial<PhotoFilters> {
   switch (key) {
     case 'mediaType':
       return { mediaType: undefined };
-    case 'rating':
-      return { rating: undefined };
-    case 'label':
-      return { label: undefined };
     case 'aspectRatio':
       return { aspectRatio: undefined };
     case 'orientation':
@@ -154,89 +138,27 @@ export default function FilterPanel({
 }: FilterPanelProps) {
   const theme = useTheme();
   const palette = theme.colors;
-  const {
-    visibleFilterSections: visibleSections,
-    expandedFilterSections: expandedSections,
-    filterSectionMode,
-    filterSectionOrder,
-  } = useSettings();
+  const { expandedFilterSections: expandedSections } = useSettings();
 
-  const [people, setPeople] = useState<LabelOption[]>([]);
-  const [dogs, setDogs] = useState<LabelOption[]>([]);
-  const [keywords, setKeywords] = useState<string[]>([]);
-  const [keywordCounts, setKeywordCounts] = useState<Record<string, number>>(
-    {},
-  );
-  const [cameras, setCameras] = useState<string[]>([]);
-  const [cameraCounts, setCameraCounts] = useState<Record<string, number>>({});
-  const [lenses, setLenses] = useState<string[]>([]);
-  const [lensCounts, setLensCounts] = useState<Record<string, number>>({});
-  const [dates, setDates] = useState<string[]>([]);
-  const [dateCounts, setDateCounts] = useState<Record<string, number>>({});
-  const [isoValues, setIsoValues] = useState<number[]>([]);
-  const [apertureValues, setApertureValues] = useState<number[]>([]);
+  // Shared and fetched once (lib/catalog), not again each time this opens.
+  const catalog = useCatalog();
+  const people = catalog?.people ?? [];
+  const dogs = catalog?.dogs ?? [];
+  const keywords = catalog?.keywords ?? [];
+  const keywordCounts = catalog?.keywordCounts ?? {};
+  const cameras = catalog?.cameras ?? [];
+  const cameraCounts = catalog?.cameraCounts ?? {};
+  const lenses = catalog?.lenses ?? [];
+  const lensCounts = catalog?.lensCounts ?? {};
+  const dates = catalog?.dates ?? [];
+  const dateCounts = catalog?.dateCounts ?? {};
+  const isoValues = catalog?.isoValues ?? [];
+  const apertureValues = catalog?.apertureValues ?? [];
   const [openListModal, setOpenListModal] = useState<ListModalKey | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    apiFetch('/api/people/labels')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (cancelled || !data) return;
-        const rows: { personLabel: string; faceCount: number }[] =
-          data.labels ?? [];
-        setPeople(
-          rows.map((r) => ({ label: r.personLabel, count: r.faceCount })),
-        );
-      })
-      .catch(() => {});
-    apiFetch('/api/dogs/labels')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (cancelled || !data) return;
-        const rows: { dogLabel: string; dogCount: number }[] =
-          data.labels ?? [];
-        setDogs(
-          rows.map((r) => ({ label: r.dogLabel, count: r.dogCount })),
-        );
-      })
-      .catch(() => {});
-    apiFetch('/api/photos/meta')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (cancelled || !data) return;
-        setKeywords(data.keywords ?? []);
-        setKeywordCounts(data.keywordCounts ?? {});
-        setCameras(data.cameras ?? []);
-        setCameraCounts(data.cameraCounts ?? {});
-        setLenses(data.lenses ?? []);
-        setLensCounts(data.lensCounts ?? {});
-        setDates(data.dates ?? []);
-        setDateCounts(data.dateCounts ?? {});
-        setIsoValues(
-          Array.isArray(data.isoValues)
-            ? (data.isoValues as number[]).filter((v) => Number.isFinite(v))
-            : [],
-        );
-        setApertureValues(
-          Array.isArray(data.apertureValues)
-            ? (data.apertureValues as number[]).filter((v) =>
-                Number.isFinite(v),
-              )
-            : [],
-        );
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // A section is shown only when toggled visible AND it has data to filter on.
+  // A section is shown only when it has data to filter on.
   const sectionAvailable: Record<FilterSectionKey, boolean> = {
     mediaType: true,
-    rating: true,
-    label: true,
     aspectRatio: true,
     orientation: true,
     camera: cameras.length > 0,
@@ -250,10 +172,9 @@ export default function FilterPanel({
     dogs: dogs.length > 0,
   };
 
-  // Sections render in the user's saved order (configured in Settings); the
-  // sidebar itself is not reorderable.
-  const orderedKeys = filterSectionOrder.filter(
-    (k) => visibleSections[k] && sectionAvailable[k],
+  // Every section that has something to filter on, in a fixed order.
+  const orderedKeys = FILTER_SECTIONS.map((section) => section.key).filter(
+    (key) => sectionAvailable[key],
   );
 
   const sectionTitle = (key: FilterSectionKey): string => {
@@ -306,64 +227,6 @@ export default function FilterPanel({
             onChange={(mediaType) => onFilterChange({ mediaType })}
             palette={palette}
           />
-        );
-      case 'rating':
-        return (
-          <View style={styles.row}>
-            {[0, 1, 2, 3, 4, 5].map((r) => (
-              <ToggleChip
-                key={r}
-                label={r === 0 ? 'Any' : `${r}+`}
-                active={(filters.rating ?? 0) === r}
-                onPress={() =>
-                  onFilterChange({ rating: r === 0 ? undefined : r })
-                }
-                palette={palette}
-              />
-            ))}
-          </View>
-        );
-      case 'label':
-        return (
-          <View style={styles.row}>
-            <ToggleChip
-              label="Any"
-              active={!filters.label}
-              onPress={() => onFilterChange({ label: undefined })}
-              palette={palette}
-            />
-            {LABEL_OPTIONS.map((label) => (
-              <Pressable
-                key={label}
-                onPress={() =>
-                  onFilterChange({
-                    label: filters.label === label ? undefined : label,
-                  })
-                }
-                style={({ pressed }) => [
-                  styles.chip,
-                  theme.surfaces.chip,
-                  {
-                    backgroundColor: LABEL_COLORS[label],
-                    ...(theme.hairline > 0 && {
-                      borderColor: LABEL_COLORS[label],
-                    }),
-                    opacity: filters.label === label ? 1 : 0.55,
-                    transform: [{ scale: pressed ? 0.96 : 1 }],
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.chipText,
-                    { color: label === 'Yellow' ? '#000' : '#fff' },
-                  ]}
-                >
-                  {label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
         );
       case 'aspectRatio':
         return (
@@ -419,6 +282,7 @@ export default function FilterPanel({
             options={cameras}
             value={filters.camera ?? ''}
             onChange={(v) => onFilterChange({ camera: v ? v : undefined })}
+            formatLabel={formatCameraName}
             palette={palette}
           />
         );
@@ -522,53 +386,6 @@ export default function FilterPanel({
 
   return (
     <>
-        {filterSectionMode === 'multiple' ? (
-          <View
-            style={[
-              styles.expandControls,
-              {
-                backgroundColor: palette.surface,
-                borderBottomWidth: theme.hairline,
-                borderBottomColor: palette.divider,
-              },
-            ]}
-          >
-            <Pressable
-              onPress={() => setAllFilterSectionsExpanded(true)}
-              accessibilityLabel="Expand all filter sections"
-              style={({ pressed }) => [
-                styles.expandControlButton,
-                { opacity: pressed ? 0.6 : 1 },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.expandControlText,
-                  { color: palette.textSecondary },
-                ]}
-              >
-                Expand all
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setAllFilterSectionsExpanded(false)}
-              accessibilityLabel="Collapse all filter sections"
-              style={({ pressed }) => [
-                styles.expandControlButton,
-                { opacity: pressed ? 0.6 : 1 },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.expandControlText,
-                  { color: palette.textSecondary },
-                ]}
-              >
-                Collapse all
-              </Text>
-            </Pressable>
-          </View>
-        ) : null}
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{ padding: SPACING.SMALL, gap: SPACING.SMALL }}
@@ -598,6 +415,7 @@ export default function FilterPanel({
             title = 'Camera';
             options = cameras.map((c) => ({
               label: c,
+              display: formatCameraName(c),
               count: cameraCounts[c],
             }));
             value = filters.camera ?? '';
@@ -871,11 +689,14 @@ export function MultiSelectStringChips({
   options,
   value,
   onChange,
+  formatLabel,
   palette,
 }: {
   options: string[];
   value: string;
   onChange: (next: string) => void;
+  /** Display text for an option; the stored value is still what's filtered on. */
+  formatLabel?: (option: string) => string;
   palette: ReturnType<typeof usePalette>;
 }) {
   const selected = new Set(value ? value.split(',').filter(Boolean) : []);
@@ -897,7 +718,7 @@ export function MultiSelectStringChips({
         {options.map((item) => (
           <ToggleChip
             key={item}
-            label={item}
+            label={formatLabel ? formatLabel(item) : item}
             active={selected.has(item)}
             onPress={() => toggle(item)}
             palette={palette}
@@ -1320,24 +1141,6 @@ const CalendarMonthGrid = memo(function CalendarMonthGrid({
 });
 
 const styles = StyleSheet.create({
-  expandControls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: SPACING.SMALL,
-    paddingHorizontal: SPACING.SMALL,
-    paddingVertical: SPACING.TINY,
-  },
-  expandControlButton: {
-    paddingHorizontal: SPACING.TINY,
-    paddingVertical: SPACING.TINY,
-  },
-  expandControlText: {
-    fontSize: FONT_SIZES.TINY,
-    fontWeight: '600',
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-  },
   activeBadge: {
     width: 18,
     height: 18,

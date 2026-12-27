@@ -20,13 +20,14 @@ router.get('/people/labels', async (_req, res) => {
     const rows = await db
       .select({
         personLabel: faceClusters.personLabel,
-        faceCount: sql<number>`count(${faces.id})`,
+        // Photos, not faces: someone appearing twice in a photo counts once.
+        photoCount: sql<number>`count(distinct ${faces.photoUuid})`,
       })
       .from(faceClusters)
       .leftJoin(faces, eq(faces.clusterId, faceClusters.id))
       .where(isNotNull(faceClusters.personLabel))
       .groupBy(faceClusters.personLabel)
-      .orderBy(desc(sql`count(${faces.id})`));
+      .orderBy(desc(sql`count(distinct ${faces.photoUuid})`));
     res.json({ labels: rows });
   } catch (err) {
     console.error('GET /people/labels failed:', err);

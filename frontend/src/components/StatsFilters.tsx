@@ -6,6 +6,7 @@ import { apiFetch } from '../lib/api';
 import { type StatsFilterKey, useSettings } from '../lib/settings';
 import { SPACING } from '../styles/styleConsts';
 import { usePalette } from '../styles/usePalette';
+import { formatCameraName } from '../utils/format';
 import CollapsibleSection from './CollapsibleSection';
 import DateRangeCalendar from './DateRangeCalendar';
 import {
@@ -72,7 +73,11 @@ export default function StatsFilters({
   let onModalChange: (next: string) => void = () => {};
   if (listModal === 'camera') {
     modalTitle = 'Camera';
-    modalOptions = cameras.map((c) => ({ label: c, count: cameraCounts[c] }));
+    modalOptions = cameras.map((c) => ({
+      label: c,
+      display: formatCameraName(c),
+      count: cameraCounts[c],
+    }));
     modalValue = filters.camera ?? '';
     onModalChange = (v) => onChange({ camera: v || undefined });
   } else if (listModal === 'lens') {
@@ -172,6 +177,7 @@ export default function StatsFilters({
               options={cameras}
               value={filters.camera ?? ''}
               onChange={(v) => onChange({ camera: v || undefined })}
+              formatLabel={formatCameraName}
               palette={palette}
             />
           </CollapsibleSection>

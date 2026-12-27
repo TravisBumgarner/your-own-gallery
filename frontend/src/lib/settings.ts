@@ -1,18 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 
-import {
-  DEFAULT_THEME_KEY,
-  isThemeKey,
-  type ThemeKey,
-} from '../styles/theme';
+import { DEFAULT_THEME_KEY, isThemeKey, type ThemeKey } from '../styles/theme';
 
 const STORAGE_KEY = 'photoGallery.settings.v1';
 
 export type FilterSectionKey =
   | 'mediaType'
-  | 'rating'
-  | 'label'
   | 'aspectRatio'
   | 'orientation'
   | 'camera'
@@ -27,8 +21,6 @@ export type FilterSectionKey =
 
 export const FILTER_SECTIONS: { key: FilterSectionKey; label: string }[] = [
   { key: 'mediaType', label: 'Photos / videos' },
-  { key: 'rating', label: 'Rating' },
-  { key: 'label', label: 'Label' },
   { key: 'aspectRatio', label: 'Aspect ratio' },
   { key: 'orientation', label: 'Orientation' },
   { key: 'camera', label: 'Camera' },
@@ -42,14 +34,11 @@ export const FILTER_SECTIONS: { key: FilterSectionKey; label: string }[] = [
   { key: 'dogs', label: 'Dogs' },
 ];
 
-export type FilterSectionMode = 'single' | 'multiple';
-
 export const MIN_COLUMNS = 1;
 export const MAX_COLUMNS = 8;
 
 /** Auto column count for the gallery grid, derived from viewport width. */
 export function getAutoColumnCount(width: number): number {
-  if (width < 600) return 2;
   if (width < 960) return 3;
   if (width < 1280) return 4;
   return 5;
@@ -69,31 +58,33 @@ export const STATS_FILTERS: { key: StatsFilterKey; label: string }[] = [
 export type StatsChartKey =
   | 'totalPhotos'
   | 'photosOverTime'
+  | 'calendar'
+  | 'cameraHistory'
   | 'cameras'
   | 'lenses'
   | 'focalLength'
   | 'aperture'
   | 'iso'
-  | 'rating';
+  | 'shutterSpeed';
 
 export const STATS_CHARTS: { key: StatsChartKey; label: string }[] = [
-  { key: 'totalPhotos', label: 'Total photos' },
+  { key: 'totalPhotos', label: 'Summary' },
   { key: 'photosOverTime', label: 'Photos over time' },
+  { key: 'calendar', label: 'Month by month' },
+  { key: 'cameraHistory', label: 'Cameras by year' },
   { key: 'cameras', label: 'Top cameras' },
   { key: 'lenses', label: 'Top lenses' },
-  { key: 'focalLength', label: 'Focal length distribution' },
-  { key: 'aperture', label: 'Aperture distribution' },
-  { key: 'iso', label: 'ISO distribution' },
-  { key: 'rating', label: 'Rating distribution' },
+  { key: 'focalLength', label: 'Focal length' },
+  { key: 'aperture', label: 'Aperture' },
+  { key: 'iso', label: 'ISO' },
+  { key: 'shutterSpeed', label: 'Shutter speed' },
 ];
 
 export interface Settings {
   /** Visual theme family; light/dark still follows the system scheme. */
   themeKey: ThemeKey;
-  visibleFilterSections: Record<FilterSectionKey, boolean>;
-  filterSectionMode: FilterSectionMode;
+  /** Which sidebar filter section is open. Only one is open at a time. */
   expandedFilterSections: Record<FilterSectionKey, boolean>;
-  filterSectionOrder: FilterSectionKey[];
   /** Manual gallery column override; null means auto-size to the viewport. */
   columnCount: number | null;
   visibleStatsFilters: Record<StatsFilterKey, boolean>;
@@ -102,7 +93,6 @@ export interface Settings {
   statsChartOrder: StatsChartKey[];
 }
 
-const DEFAULT_ORDER = FILTER_SECTIONS.map((s) => s.key);
 const STATS_FILTER_ORDER = STATS_FILTERS.map((s) => s.key);
 const STATS_CHART_ORDER = STATS_CHARTS.map((s) => s.key);
 
@@ -131,31 +121,32 @@ function repairOrderFor<T extends string>(
   return result;
 }
 
-function repairOrder(order: unknown): FilterSectionKey[] {
-  return repairOrderFor(order, DEFAULT_ORDER);
-}
-
-const allTrue = () =>
-  Object.fromEntries(FILTER_SECTIONS.map((s) => [s.key, true])) as Record<
-    FilterSectionKey,
-    boolean
-  >;
-
 const allFalse = () =>
   Object.fromEntries(FILTER_SECTIONS.map((s) => [s.key, false])) as Record<
     FilterSectionKey,
     boolean
   >;
 
+/**
+ * The saved open/closed state, reduced to at most one open section. Settings
+ * saved before sections became one-at-a-time can have several open.
+ */
+function onlyFirstOpen(saved: unknown): Record<FilterSectionKey, boolean> {
+  const result = allFalse();
+  if (!saved || typeof saved !== 'object') return result;
+  const open = FILTER_SECTIONS.find(
+    (section) => (saved as Record<string, unknown>)[section.key] === true,
+  );
+  if (open) result[open.key] = true;
+  return result;
+}
+
 const allVisible = <T extends string>(keys: readonly T[]) =>
   Object.fromEntries(keys.map((k) => [k, true])) as Record<T, boolean>;
 
 const DEFAULT_SETTINGS: Settings = {
   themeKey: DEFAULT_THEME_KEY,
-  visibleFilterSections: allTrue(),
-  filterSectionMode: 'multiple',
-  expandedFilterSections: allTrue(),
-  filterSectionOrder: DEFAULT_ORDER,
+  expandedFilterSections: allFalse(),
   columnCount: null,
   visibleStatsFilters: allVisible(STATS_FILTER_ORDER),
   statsFilterOrder: STATS_FILTER_ORDER,
@@ -171,17 +162,7 @@ function parseStored(raw: string | null): Settings {
       themeKey: isThemeKey(parsed.themeKey)
         ? parsed.themeKey
         : DEFAULT_THEME_KEY,
-      visibleFilterSections: {
-        ...DEFAULT_SETTINGS.visibleFilterSections,
-        ...(parsed.visibleFilterSections ?? {}),
-      },
-      filterSectionMode:
-        parsed.filterSectionMode === 'single' ? 'single' : 'multiple',
-      expandedFilterSections: {
-        ...DEFAULT_SETTINGS.expandedFilterSections,
-        ...(parsed.expandedFilterSections ?? {}),
-      },
-      filterSectionOrder: repairOrder(parsed.filterSectionOrder),
+      expandedFilterSections: onlyFirstOpen(parsed.expandedFilterSections),
       columnCount:
         typeof parsed.columnCount === 'number' ? parsed.columnCount : null,
       visibleStatsFilters: {
@@ -196,8 +177,12 @@ function parseStored(raw: string | null): Settings {
         ...DEFAULT_SETTINGS.visibleStatsCharts,
         ...(parsed.visibleStatsCharts ?? {}),
       },
+      // An order saved before the redesign would push the new charts to the
+      // bottom, so those start from the new default instead.
       statsChartOrder: repairOrderFor(
-        parsed.statsChartOrder,
+        parsed.statsChartOrder?.includes('calendar')
+          ? parsed.statsChartOrder
+          : undefined,
         STATS_CHART_ORDER,
       ),
     };
@@ -280,47 +265,12 @@ export function setThemeKey(key: ThemeKey) {
   commit({ ...prev, themeKey: key });
 }
 
-export function setSectionVisible(key: FilterSectionKey, visible: boolean) {
-  const prev = getSnapshot();
-  commit({
-    ...prev,
-    visibleFilterSections: { ...prev.visibleFilterSections, [key]: visible },
-  });
-}
-
-export function setFilterSectionMode(mode: FilterSectionMode) {
-  const prev = getSnapshot();
-  let nextExpanded = prev.expandedFilterSections;
-  if (mode === 'single') {
-    const firstOpen = FILTER_SECTIONS.find(
-      (s) => prev.expandedFilterSections[s.key],
-    )?.key;
-    nextExpanded = allFalse();
-    if (firstOpen) nextExpanded[firstOpen] = true;
-  }
-  commit({
-    ...prev,
-    filterSectionMode: mode,
-    expandedFilterSections: nextExpanded,
-  });
-}
-
+/** Opens a sidebar filter section, closing any other; or closes it if open. */
 export function toggleFilterSectionExpanded(key: FilterSectionKey) {
   const prev = getSnapshot();
-  const isOpen = prev.expandedFilterSections[key];
-  let nextExpanded: Record<FilterSectionKey, boolean>;
-  if (prev.filterSectionMode === 'single') {
-    nextExpanded = allFalse();
-    if (!isOpen) nextExpanded[key] = true;
-  } else {
-    nextExpanded = { ...prev.expandedFilterSections, [key]: !isOpen };
-  }
-  commit({ ...prev, expandedFilterSections: nextExpanded });
-}
-
-export function setFilterSectionOrder(order: FilterSectionKey[]) {
-  const prev = getSnapshot();
-  commit({ ...prev, filterSectionOrder: repairOrder(order) });
+  const next = allFalse();
+  if (!prev.expandedFilterSections[key]) next[key] = true;
+  commit({ ...prev, expandedFilterSections: next });
 }
 
 export function setColumnCount(count: number | null) {
@@ -330,15 +280,6 @@ export function setColumnCount(count: number | null) {
       ? null
       : Math.max(MIN_COLUMNS, Math.min(MAX_COLUMNS, Math.round(count)));
   commit({ ...prev, columnCount: next });
-}
-
-export function setAllFilterSectionsExpanded(expanded: boolean) {
-  const prev = getSnapshot();
-  if (prev.filterSectionMode === 'single' && expanded) return;
-  commit({
-    ...prev,
-    expandedFilterSections: expanded ? allTrue() : allFalse(),
-  });
 }
 
 export function setStatsFilterVisible(key: StatsFilterKey, visible: boolean) {

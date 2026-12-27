@@ -28,7 +28,13 @@ import {
   photos,
 } from 'shared/db/schema';
 import { photoFiltersSchema, statsFiltersSchema } from 'shared/schemas';
-import type { StatsResponse } from 'shared/types';
+import {
+  ASPECT_RATIO_OPTIONS,
+  type FilterCounts,
+  ORIENTATION_OPTIONS,
+  type StatsResponse,
+  UNKNOWN_CAMERA,
+} from 'shared/types';
 import { config } from '../config.js';
 import { searchByQuery } from '../contentSearch.js';
 
@@ -37,22 +43,62 @@ const db = createDb(config.DATABASE_URL);
 export const router = Router();
 
 /** Build WHERE conditions from filter params. Used by /photos and /photos/stats. */
+/** "3:2" or a plain number -> width / height. Null if it isn't a ratio. */
+function parseAspectRatio(value: string): number | null {
+  const [w, h] = value.split(':').map(Number);
+  if (h === undefined) return w > 0 ? w : null;
+  return w > 0 && h > 0 ? w / h : null;
+}
+
+// Tight enough that neighbouring options (2:3 = 0.667, 3:4 = 0.75) never
+// both claim the same photo.
+const ASPECT_TOLERANCE = 0.04;
+const SQUARE_TOLERANCE = 0.05;
+
+/** Photos whose shape is this width:height ratio, in this orientation. */
+function aspectRatioCondition(value: string): SQL | undefined {
+  const ratio = parseAspectRatio(value);
+  if (ratio === null) return undefined;
+  return and(
+    gte(photos.aspectRatio, ratio - ASPECT_TOLERANCE),
+    lte(photos.aspectRatio, ratio + ASPECT_TOLERANCE),
+  );
+}
+
+function orientationCondition(orientation: string): SQL | undefined {
+  if (orientation === 'square') {
+    return and(
+      gte(photos.aspectRatio, 1 - SQUARE_TOLERANCE),
+      lte(photos.aspectRatio, 1 + SQUARE_TOLERANCE),
+    );
+  }
+  if (orientation === 'portrait') {
+    return lte(photos.aspectRatio, 1 - SQUARE_TOLERANCE);
+  }
+  return gte(photos.aspectRatio, 1 + SQUARE_TOLERANCE);
+}
+
+const noCamera = sql`(${photos.camera} IS NULL OR ${photos.camera} = '')`;
+
+export type FilterInput = Parameters<typeof buildFilterConditions>[0];
+
 export function buildFilterConditions(filters: {
   search?: string;
+  filename?: string;
   camera?: string;
   lens?: string;
   minIso?: number;
   maxIso?: number;
   minAperture?: number;
   maxAperture?: number;
+  minFocalLength?: number;
+  maxFocalLength?: number;
   startDate?: string;
   endDate?: string;
   selectedMonths?: string;
   selectedDates?: string;
   aspectRatio?: string;
   orientation?: string;
-  rating?: number;
-  label?: string;
   mediaType?: 'photo' | 'video';
   keyword?: string;
   folder?: string;
@@ -71,12 +117,21 @@ export function buildFilterConditions(filters: {
     );
   }
 
+  if (filters.filename) {
+    conditions.push(like(photos.filename, `%${filters.filename}%`));
+  }
+
   if (filters.camera) {
-    const cameras = filters.camera.split(',').filter(Boolean);
+    const cameras = filters.camera
+      .split(',')
+      .filter(Boolean)
+      .map((c) =>
+        c === UNKNOWN_CAMERA ? noCamera : sql`${photos.camera} = ${c}`,
+      );
     if (cameras.length === 1) {
-      conditions.push(sql`${photos.camera} = ${cameras[0]}`);
+      conditions.push(cameras[0]);
     } else if (cameras.length > 1) {
-      conditions.push(or(...cameras.map((c) => sql`${photos.camera} = ${c}`)));
+      conditions.push(or(...cameras));
     }
   }
 
@@ -101,6 +156,13 @@ export function buildFilterConditions(filters: {
   }
   if (filters.maxAperture !== undefined) {
     conditions.push(lte(photos.aperture, filters.maxAperture));
+  }
+
+  if (filters.minFocalLength !== undefined) {
+    conditions.push(gte(photos.focalLength, filters.minFocalLength));
+  }
+  if (filters.maxFocalLength !== undefined) {
+    conditions.push(lte(photos.focalLength, filters.maxFocalLength));
   }
 
   // New multi-select date fields take precedence over startDate/endDate
@@ -167,24 +229,11 @@ export function buildFilterConditions(filters: {
   }
 
   if (filters.aspectRatio) {
-    const ratios = filters.aspectRatio.split(',').filter(Boolean);
-    const ratioConditions = ratios.flatMap((r) => {
-      const ratio = parseFloat(r);
-      const tolerance = 0.1;
-      const portraitMatch = and(
-        gte(photos.aspectRatio, ratio - tolerance),
-        lte(photos.aspectRatio, ratio + tolerance),
-      );
-      if (Math.abs(ratio - 1) > tolerance) {
-        const inverse = 1 / ratio;
-        const landscapeMatch = and(
-          gte(photos.aspectRatio, inverse - tolerance),
-          lte(photos.aspectRatio, inverse + tolerance),
-        );
-        return [portraitMatch, landscapeMatch];
-      }
-      return [portraitMatch];
-    });
+    const ratioConditions = filters.aspectRatio
+      .split(',')
+      .filter(Boolean)
+      .map(aspectRatioCondition)
+      .filter((c): c is SQL => c !== undefined);
     if (ratioConditions.length === 1) {
       conditions.push(ratioConditions[0]);
     } else if (ratioConditions.length > 1) {
@@ -193,37 +242,14 @@ export function buildFilterConditions(filters: {
   }
 
   if (filters.orientation) {
-    const orientations = filters.orientation.split(',').filter(Boolean);
-    const squareTolerance = 0.05;
-    const orientationConditions = orientations.map((o) => {
-      if (o === 'square') {
-        return and(
-          gte(photos.aspectRatio, 1 - squareTolerance),
-          lte(photos.aspectRatio, 1 + squareTolerance),
-        );
-      }
-      if (o === 'portrait') {
-        return lte(photos.aspectRatio, 1 - squareTolerance);
-      }
-      return gte(photos.aspectRatio, 1 + squareTolerance);
-    });
+    const orientationConditions = filters.orientation
+      .split(',')
+      .filter(Boolean)
+      .map(orientationCondition);
     if (orientationConditions.length === 1) {
       conditions.push(orientationConditions[0]);
     } else if (orientationConditions.length > 1) {
       conditions.push(or(...orientationConditions));
-    }
-  }
-
-  if (filters.rating !== undefined) {
-    conditions.push(sql`${photos.rating} >= ${filters.rating}`);
-  }
-
-  if (filters.label) {
-    const labels = filters.label.split(',').filter(Boolean);
-    if (labels.length === 1) {
-      conditions.push(sql`${photos.label} = ${labels[0]}`);
-    } else if (labels.length > 1) {
-      conditions.push(or(...labels.map((l) => sql`${photos.label} = ${l}`)));
     }
   }
 
@@ -233,12 +259,9 @@ export function buildFilterConditions(filters: {
 
   if (filters.keyword) {
     const keywords = filters.keyword.split(',').filter(Boolean);
-    if (keywords.length === 1) {
-      conditions.push(like(photos.keywords, `%"${keywords[0]}"%`));
-    } else if (keywords.length > 1) {
-      conditions.push(
-        or(...keywords.map((k) => like(photos.keywords, `%"${k}"%`))),
-      );
+    // Every picked keyword must be on the photo, like people and dogs.
+    for (const keyword of keywords) {
+      conditions.push(like(photos.keywords, `%"${keyword}"%`));
     }
   }
 
@@ -304,13 +327,47 @@ function sortColumn(sortBy: string): AnyColumn | SQL {
   const columns: Record<string, AnyColumn | SQL> = {
     dateCaptured: photos.dateCaptured,
     filename: sql`${photos.filename} COLLATE NOCASE`,
-    rating: photos.rating,
     createdAt: photos.createdAt,
     iso: photos.iso,
     aperture: photos.aperture,
     camera: photos.camera,
   };
   return columns[sortBy] ?? photos.dateCaptured;
+}
+
+/**
+ * Adds each photo's detected face boxes as `faceBoxes`: [x, y, width, height],
+ * each 0..1 of the photo's size, measured from its top-left corner. The grid
+ * uses them to keep faces inside its square thumbnail crop.
+ */
+export async function attachFaceBoxes<T extends { uuid: string }>(
+  dbConn: typeof db,
+  rows: T[],
+): Promise<(T & { faceBoxes: number[][] })[]> {
+  if (rows.length === 0) return [];
+  const boxes = await dbConn
+    .select({
+      photoUuid: faces.photoUuid,
+      x: faces.bboxX,
+      y: faces.bboxY,
+      w: faces.bboxW,
+      h: faces.bboxH,
+    })
+    .from(faces)
+    .where(
+      inArray(
+        faces.photoUuid,
+        rows.map((r) => r.uuid),
+      ),
+    );
+  const round = (n: number) => Math.round(n * 1000) / 1000;
+  const byPhoto = new Map<string, number[][]>();
+  for (const b of boxes) {
+    const list = byPhoto.get(b.photoUuid) ?? [];
+    list.push([round(b.x), round(b.y), round(b.w), round(b.h)]);
+    byPhoto.set(b.photoUuid, list);
+  }
+  return rows.map((r) => ({ ...r, faceBoxes: byPhoto.get(r.uuid) ?? [] }));
 }
 
 // In-memory metadata cache
@@ -423,7 +480,7 @@ router.get('/photos', async (req, res) => {
       const paginated = matching.slice(offset, offset + limitNum);
 
       res.json({
-        photos: paginated,
+        photos: await attachFaceBoxes(db, paginated),
         pagination: {
           page: pageNum,
           limit: limitNum,
@@ -461,7 +518,7 @@ router.get('/photos', async (req, res) => {
     const allPhotos = rows.map(({ totalCount: _, ...photo }) => photo);
 
     res.json({
-      photos: allPhotos,
+      photos: await attachFaceBoxes(db, allPhotos),
       pagination: {
         page: pageNum,
         limit: limitNum,
@@ -495,16 +552,7 @@ export async function querySections(
     camera: sql`${photos.camera}`,
     filename: sql`upper(substr(${photos.filename}, 1, 1))`,
   };
-  const groupExpr = groupExprs[sortBy];
-
-  if (!groupExpr) {
-    // Ungrouped sorts (rating): the grid shows a single section.
-    const [row] = await dbConn
-      .select({ count: sql<number>`count(*)` })
-      .from(photos)
-      .where(whereClause);
-    return row.count > 0 ? [{ key: null, count: row.count }] : [];
-  }
+  const groupExpr = groupExprs[sortBy] ?? groupExprs.dateCaptured;
 
   // Ordering by the group key matches photo order because every key is a
   // monotonic function of its sort column, and SQLite places NULL keys
@@ -551,6 +599,212 @@ router.get('/photos/sections', async (req, res) => {
   } catch (error) {
     console.error('Error fetching sections:', error);
     res.status(500).json({ error: 'Failed to fetch sections' });
+  }
+});
+
+/**
+ * Result counts for every filter option under the current filters, for
+ * /photos/counts. See FilterCounts for what each group's numbers mean.
+ * AI search (`contentSearch`) only reorders results, so it plays no part.
+ */
+export async function queryFilterCounts(
+  dbConn: typeof db,
+  filters: FilterInput,
+): Promise<FilterCounts> {
+  const all = buildFilterConditions(filters);
+  /** The current filters with one group's own selection left out. */
+  const without = (...keys: (keyof FilterInput)[]) => {
+    const rest = { ...filters };
+    for (const key of keys) delete rest[key];
+    return buildFilterConditions(rest);
+  };
+  const toRecord = (rows: { value: string | number | null; n: number }[]) => {
+    const record: Record<string, number> = {};
+    for (const row of rows) {
+      if (row.value !== null && row.value !== '') record[row.value] = row.n;
+    }
+    return record;
+  };
+  const countIf = (condition: SQL | undefined) =>
+    sql<number>`coalesce(sum(case when ${condition} then 1 else 0 end), 0)`;
+
+  const [{ total }] = await dbConn
+    .select({ total: sql<number>`count(*)` })
+    .from(photos)
+    .where(all);
+
+  // Photos, not faces: someone appearing twice in a photo counts once.
+  const people = await dbConn
+    .select({
+      value: faceClusters.personLabel,
+      n: sql<number>`count(distinct ${faces.photoUuid})`,
+    })
+    .from(faces)
+    .innerJoin(faceClusters, eq(faceClusters.id, faces.clusterId))
+    .innerJoin(photos, eq(photos.uuid, faces.photoUuid))
+    .where(and(isNotNull(faceClusters.personLabel), all))
+    .groupBy(faceClusters.personLabel);
+
+  const dogCounts = await dbConn
+    .select({
+      value: dogClusters.dogLabel,
+      n: sql<number>`count(distinct ${dogsTable.photoUuid})`,
+    })
+    .from(dogsTable)
+    .innerJoin(dogClusters, eq(dogClusters.id, dogsTable.clusterId))
+    .innerJoin(photos, eq(photos.uuid, dogsTable.photoUuid))
+    .where(and(isNotNull(dogClusters.dogLabel), all))
+    .groupBy(dogClusters.dogLabel);
+
+  const keywords = dbConn.all<{ value: string; n: number }>(
+    sql`SELECT je.value AS value, count(distinct ${photos.id}) AS n
+        FROM ${photos}, json_each(${photos.keywords}) je
+        WHERE ${photos.keywords} IS NOT NULL AND ${all ?? sql`1`}
+        GROUP BY je.value`,
+  );
+
+  const cameraValue = sql<string>`coalesce(nullif(${photos.camera}, ''), ${UNKNOWN_CAMERA})`;
+  const cameras = await dbConn
+    .select({ value: cameraValue, n: sql<number>`count(*)` })
+    .from(photos)
+    .where(without('camera'))
+    .groupBy(cameraValue);
+
+  const lenses = await dbConn
+    .select({ value: photos.lens, n: sql<number>`count(*)` })
+    .from(photos)
+    .where(without('lens'))
+    .groupBy(photos.lens);
+
+  const [mediaTypes] = await dbConn
+    .select({ photo: countIf(not(isVideo)), video: countIf(isVideo) })
+    .from(photos)
+    .where(without('mediaType'));
+
+  // Orientation and aspect ratio are one choice ("shape"), so each ignores
+  // both: you can switch from 3:2 straight to Portrait.
+  const [orientations] = await dbConn
+    .select({
+      landscape: countIf(orientationCondition(ORIENTATION_OPTIONS[0])),
+      portrait: countIf(orientationCondition(ORIENTATION_OPTIONS[1])),
+      square: countIf(orientationCondition(ORIENTATION_OPTIONS[2])),
+    })
+    .from(photos)
+    .where(without('orientation', 'aspectRatio'));
+
+  const [aspectRatios] = await dbConn
+    .select(
+      Object.fromEntries(
+        ASPECT_RATIO_OPTIONS.map((r) => [r, countIf(aspectRatioCondition(r))]),
+      ),
+    )
+    .from(photos)
+    .where(without('orientation', 'aspectRatio'));
+
+  // A photo's keyword list is its folder path, so it counts toward every
+  // prefix of it: ["Trips","Mexico"] is in both "Trips" and "Trips/Mexico".
+  const folderRows = await dbConn
+    .select({ keywords: photos.keywords })
+    .from(photos)
+    .where(and(isNotNull(photos.keywords), without('folder')));
+  const [{ allFolders }] = await dbConn
+    .select({ allFolders: sql<number>`count(*)` })
+    .from(photos)
+    .where(without('folder'));
+  const folders: Record<string, number> = {};
+  for (const row of folderRows) {
+    let path: unknown;
+    try {
+      path = JSON.parse(row.keywords ?? '');
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(path)) continue;
+    for (let i = 1; i <= path.length; i++) {
+      const folder = path.slice(0, i).join('/');
+      folders[folder] = (folders[folder] ?? 0) + 1;
+    }
+  }
+
+  const day = sql<string>`DATE(${photos.dateCaptured}, 'unixepoch')`;
+  const days = await dbConn
+    .select({ value: day, n: sql<number>`count(*)` })
+    .from(photos)
+    .where(
+      and(
+        isNotNull(photos.dateCaptured),
+        without('startDate', 'endDate', 'selectedMonths', 'selectedDates'),
+      ),
+    )
+    .groupBy(day);
+
+  const iso = await dbConn
+    .select({ value: photos.iso, n: sql<number>`count(*)` })
+    .from(photos)
+    .where(and(isNotNull(photos.iso), without('minIso', 'maxIso')))
+    .groupBy(photos.iso);
+
+  const aperture = await dbConn
+    .select({ value: photos.aperture, n: sql<number>`count(*)` })
+    .from(photos)
+    .where(
+      and(isNotNull(photos.aperture), without('minAperture', 'maxAperture')),
+    )
+    .groupBy(photos.aperture);
+
+  const focalLength = await dbConn
+    .select({ value: photos.focalLength, n: sql<number>`count(*)` })
+    .from(photos)
+    .where(
+      and(
+        isNotNull(photos.focalLength),
+        without('minFocalLength', 'maxFocalLength'),
+      ),
+    )
+    .groupBy(photos.focalLength);
+
+  return {
+    total,
+    people: toRecord(people),
+    dogs: toRecord(dogCounts),
+    keywords: toRecord(keywords),
+    cameras: toRecord(cameras),
+    lenses: toRecord(lenses),
+    mediaTypes,
+    orientations,
+    aspectRatios: aspectRatios as Record<string, number>,
+    folders,
+    allFolders,
+    days: toRecord(days),
+    iso: toRecord(iso),
+    aperture: toRecord(aperture),
+    focalLength: toRecord(focalLength),
+  };
+}
+
+router.get('/photos/counts', async (req, res) => {
+  try {
+    const parsed = photoFiltersSchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Invalid query parameters',
+        details: parsed.error.flatten(),
+      });
+      return;
+    }
+    const {
+      page: _page,
+      limit: _limit,
+      offset: _offset,
+      sortBy: _sortBy,
+      sortOrder: _sortOrder,
+      contentSearch: _contentSearch,
+      ...filterParams
+    } = parsed.data;
+    res.json(await queryFilterCounts(db, filterParams));
+  } catch (error) {
+    console.error('Error fetching filter counts:', error);
+    res.status(500).json({ error: 'Failed to fetch filter counts' });
   }
 });
 
@@ -820,6 +1074,12 @@ router.get('/photos/meta', async (req, res) => {
       .where(withFilter(sql`${photos.aperture} IS NOT NULL`))
       .orderBy(asc(photos.aperture));
 
+    const focalLengthValues = await db
+      .selectDistinct({ focalLength: photos.focalLength })
+      .from(photos)
+      .where(withFilter(sql`${photos.focalLength} IS NOT NULL`))
+      .orderBy(asc(photos.focalLength));
+
     const dates = await db
       .selectDistinct({
         date: sql<string>`DATE(${photos.dateCaptured}, 'unixepoch')`,
@@ -858,11 +1118,11 @@ router.get('/photos/meta', async (req, res) => {
           lensCounts: {},
           isoValues: [],
           apertureValues: [],
+          focalLengthValues: [],
           dates: [],
           dateCounts: {},
           keywords: [],
           keywordCounts: {},
-          labels: [],
           folders: [],
         };
         return res.json(emptyData);
@@ -889,12 +1149,6 @@ router.get('/photos/meta', async (req, res) => {
         .prepare('SELECT keywords FROM photos WHERE keywords IS NOT NULL')
         .all() as { keywords: string }[];
     }
-
-    const labels = await db
-      .selectDistinct({ label: photos.label })
-      .from(photos)
-      .where(withFilter(sql`${photos.label} IS NOT NULL`))
-      .orderBy(asc(photos.label));
 
     const dateCounts: Record<string, number> = {};
     dateGroups.forEach((item) => {
@@ -930,18 +1184,27 @@ router.get('/photos/meta', async (req, res) => {
       keywordCounts[r.value] = r.count;
     });
 
+    const [{ count: noCameraCount }] = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(photos)
+      .where(withFilter(noCamera));
+    if (noCameraCount > 0) cameraCounts[UNKNOWN_CAMERA] = noCameraCount;
+
     const data = {
-      cameras: cameraGroups.map((g) => g.value).filter(Boolean),
+      cameras: [
+        ...cameraGroups.map((g) => g.value).filter(Boolean),
+        ...(noCameraCount > 0 ? [UNKNOWN_CAMERA] : []),
+      ],
       cameraCounts,
       lenses: lensGroups.map((g) => g.value).filter(Boolean),
       lensCounts,
       isoValues: isoValues.map((i) => i.iso),
       apertureValues: apertureValues.map((a) => a.aperture),
+      focalLengthValues: focalLengthValues.map((f) => f.focalLength),
       dates: dates.map((d) => d.date),
       dateCounts,
       keywords: keywordRows.map((r) => r.value),
       keywordCounts,
-      labels: labels.map((l) => l.label),
       folders,
     };
 
@@ -992,7 +1255,6 @@ router.get('/photos/stats', async (req, res) => {
         apertureDistribution: [],
         isoDistribution: [],
         aspectRatioDistribution: [],
-        ratingDistribution: [],
         shutterSpeedDistribution: [],
         photosByDayOfWeek: [],
         photosByHourOfDay: [],
@@ -1101,15 +1363,6 @@ router.get('/photos/stats', async (req, res) => {
         ORDER BY count DESC`,
       )
       .all() as { aspectRatio: string; count: number }[];
-
-    // 9. Rating distribution
-    const ratingDistribution = client
-      .prepare(
-        `SELECT rating, count(*) as count FROM photos
-         ${idFilterAnd} rating IS NOT NULL
-         GROUP BY rating ORDER BY rating`,
-      )
-      .all() as { rating: number; count: number }[];
 
     // 10. Shutter speed distribution
     const shutterSpeedDistribution = client
@@ -1255,7 +1508,6 @@ router.get('/photos/stats', async (req, res) => {
       apertureDistribution,
       isoDistribution,
       aspectRatioDistribution,
-      ratingDistribution,
       shutterSpeedDistribution,
       photosByDayOfWeek,
       photosByHourOfDay,

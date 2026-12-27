@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
 import { ScrollView } from 'react-native';
 
-import { apiFetch } from '../lib/api';
+import { useCatalog } from '../lib/catalog';
 import FolderTree from './FolderTree';
 
 interface FolderPanelProps {
@@ -15,21 +14,7 @@ export default function FolderPanel({
   onFolderChange,
   onClose,
 }: FolderPanelProps) {
-  const [folders, setFolders] = useState<string[]>([]);
-
-  useEffect(() => {
-    let cancelled = false;
-    apiFetch('/api/photos/meta')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (cancelled || !data) return;
-        setFolders(data.folders ?? []);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const folders = useCatalog()?.folders ?? [];
 
   return (
     <ScrollView style={{ flex: 1 }}>

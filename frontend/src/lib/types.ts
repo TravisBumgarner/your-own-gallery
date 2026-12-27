@@ -1,5 +1,7 @@
+export { UNKNOWN_CAMERA } from 'shared/types';
 export type {
   ApiPhoto as Photo,
+  FilterCounts,
   PhotoFilters,
   PhotosResponse,
   SectionsResponse,

@@ -35,7 +35,6 @@ function seedPhotos() {
       dateCaptured: new Date('2024-01-15T10:30:00Z'),
       iso: 200,
       aperture: 1.8,
-      rating: 4,
     },
     {
       uuid: 'bbb-222',
@@ -44,7 +43,6 @@ function seedPhotos() {
       dateCaptured: new Date('2024-03-22T18:45:00Z'),
       iso: 800,
       aperture: 2.8,
-      rating: 3,
     },
     {
       uuid: 'ccc-333',
@@ -53,7 +51,6 @@ function seedPhotos() {
       dateCaptured: new Date('2024-01-24T14:00:00Z'),
       iso: 100,
       aperture: 1.8,
-      rating: 5,
     },
     {
       uuid: 'ddd-444',
@@ -62,7 +59,6 @@ function seedPhotos() {
       dateCaptured: new Date('2024-06-15T12:00:00Z'),
       iso: 400,
       aperture: 5.6,
-      rating: null,
     },
     // No EXIF: exercises NULL group placement (first asc, last desc)
     {
@@ -72,7 +68,6 @@ function seedPhotos() {
       dateCaptured: null,
       iso: null,
       aperture: null,
-      rating: null,
     },
   ];
   for (const row of rows) {
@@ -180,16 +175,6 @@ describe('querySections', () => {
     ]);
   });
 
-  it('returns a single section for ungrouped sorts (rating)', async () => {
-    const sections = await querySections(
-      db as unknown as QueryDb,
-      'rating',
-      'desc',
-      undefined,
-    );
-    expect(sections).toEqual([{ key: null, count: 5 }]);
-  });
-
   it('respects filter conditions', async () => {
     const sections = await querySections(
       db as unknown as QueryDb,
@@ -235,7 +220,7 @@ describe('querySections', () => {
   it('returns no sections when nothing matches', async () => {
     const sections = await querySections(
       db as unknown as QueryDb,
-      'rating',
+      'dateCaptured',
       'desc',
       sql`1 = 0`,
     );

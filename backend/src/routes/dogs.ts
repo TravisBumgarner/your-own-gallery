@@ -20,13 +20,13 @@ router.get('/dogs/labels', async (_req, res) => {
     const rows = await db
       .select({
         dogLabel: dogClusters.dogLabel,
-        dogCount: sql<number>`count(${dogs.id})`,
+        photoCount: sql<number>`count(distinct ${dogs.photoUuid})`,
       })
       .from(dogClusters)
       .leftJoin(dogs, eq(dogs.clusterId, dogClusters.id))
       .where(isNotNull(dogClusters.dogLabel))
       .groupBy(dogClusters.dogLabel)
-      .orderBy(desc(sql`count(${dogs.id})`));
+      .orderBy(desc(sql`count(distinct ${dogs.photoUuid})`));
     res.json({ labels: rows });
   } catch (err) {
     console.error('GET /dogs/labels failed:', err);

@@ -1,40 +1,38 @@
-import { Redirect } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from 'react';
-import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import type { StatsFilters, StatsResponse } from 'shared/types';
 
+import { describeFilters } from '../components/ActiveFilterChips';
+import { BOTTOM_BAR_CLEARANCE } from '../components/BottomBar';
 import SlidePanel from '../components/SlidePanel';
+import StatsCharts from '../components/StatsCharts';
 import StatsFiltersBar from '../components/StatsFilters';
 import StatsSettingsPanel from '../components/StatsSettingsPanel';
+import { AppText, Button, Chip } from '../components/ui';
 import { useAuth } from '../lib/auth';
 import { type BottomBarItem, useSetBottomBarItems } from '../lib/bottomBar';
+import { getFilters, setFilters as setGalleryFilters } from '../lib/filterStore';
 import { fetchStats } from '../lib/stats';
-import { FONT_SIZES, SPACING } from '../styles/styleConsts';
+import { type Mark, narrowFilters } from '../lib/statsMarks';
+import { SPACING } from '../styles/styleConsts';
 import { usePalette } from '../styles/usePalette';
 
-// Lazy-load the charts so `victory-native`/`react-native-skia` is only imported
-// once Skia's CanvasKit is ready. On web that means awaiting the wasm load
-// first; on native Skia is built in, so we import straight away.
-const LazyStatsCharts = lazy(async () => {
-  if (Platform.OS === 'web') {
-    const { LoadSkiaWeb } = await import(
-      '@shopify/react-native-skia/lib/module/web'
-    );
-    await LoadSkiaWeb({ locateFile: (file) => `/${file}` });
-  }
-  return import('../components/StatsCharts');
-});
+/** Past this the charts only get stretched. */
+const MAX_CONTENT_WIDTH = 1200;
+
+// Kept while the app is open, so coming back from the gallery returns to the
+// same charts.
+let lastFilters: StatsFilters = {};
 
 export default function StatsScreen() {
   const palette = usePalette();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { isAuthenticated } = useAuth();
 
   // `panel` keeps its last value while the sidebar animates closed, so the
@@ -44,10 +42,15 @@ export default function StatsScreen() {
     open: boolean;
   }>({ panel: 'filters', open: false });
   const activePanel = panelState.open ? panelState.panel : null;
-  const [filters, setFilters] = useState<StatsFilters>({});
+  const [filters, setFilters] = useState<StatsFilters>(lastFilters);
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    lastFilters = filters;
+  }, [filters]);
 
   const filtersKey = useMemo(() => JSON.stringify(filters), [filters]);
 
@@ -65,15 +68,36 @@ export default function StatsScreen() {
         setError(e instanceof Error ? e.message : 'Failed to load stats');
       })
       .finally(() => {
-        setLoading(false);
+        // A newer request has taken over; it is still loading.
+        if (!ac.signal.aborted) setLoading(false);
       });
     return () => ac.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, filtersKey]);
+  }, [isAuthenticated, filtersKey, attempt]);
 
   const handleChange = useCallback((changed: Partial<StatsFilters>) => {
     setFilters((prev) => ({ ...prev, ...changed }));
   }, []);
+
+  const chips = describeFilters(filters);
+
+  const markActions = useMemo(
+    () => ({
+      onFilter: (mark: Mark) =>
+        setFilters((prev) => narrowFilters(prev, mark.filter ?? {})),
+      // The gallery shows exactly what was counted here, in its current sort.
+      onView: (mark: Mark) => {
+        const { sortBy, sortOrder } = getFilters();
+        setGalleryFilters({
+          ...narrowFilters(filters, mark.filter ?? {}),
+          sortBy,
+          sortOrder,
+        });
+        router.push('/');
+      },
+    }),
+    [filters, router],
+  );
 
   const togglePanel = useCallback(
     (next: 'filters' | 'settings') =>
@@ -135,28 +159,63 @@ export default function StatsScreen() {
 
         <ScrollView
           style={styles.content}
-          contentContainerStyle={styles.scroll}
+          contentContainerStyle={[
+            styles.scroll,
+            {
+              paddingBottom:
+                BOTTOM_BAR_CLEARANCE + insets.bottom + SPACING.MEDIUM,
+            },
+          ]}
         >
-          {loading && !stats ? (
-            <Text style={[styles.message, { color: palette.textSecondary }]}>
-              Loading…
-            </Text>
-          ) : error ? (
-            <Text style={[styles.message, { color: palette.error }]}>
-              {error}
-            </Text>
-          ) : !stats ? null : (
-            <Suspense
-              fallback={
-                <Text
-                  style={[styles.message, { color: palette.textSecondary }]}
-                >
-                  Loading…
-                </Text>
-              }
-            >
-              <LazyStatsCharts stats={stats} />
-            </Suspense>
+          {chips.length > 0 ? (
+            <View style={styles.chips}>
+              {chips.map((chip) => (
+                <Chip
+                  key={`${chip.icon}-${chip.label}`}
+                  label={chip.label}
+                  icon={chip.icon}
+                  size="touch"
+                  onRemove={() =>
+                    handleChange(chip.clear as Partial<StatsFilters>)
+                  }
+                />
+              ))}
+              <Button
+                label="Clear all"
+                variant="text"
+                size="touch"
+                onPress={() => setFilters({})}
+              />
+            </View>
+          ) : null}
+
+          {error ? (
+            <View style={styles.message}>
+              <AppText tone="error">Couldn’t load stats: {error}</AppText>
+              <Button
+                label="Try again"
+                variant="outline"
+                size="touch"
+                onPress={() => setAttempt((n) => n + 1)}
+              />
+            </View>
+          ) : !stats ? (
+            <View style={styles.message}>
+              <ActivityIndicator color={palette.primary} />
+            </View>
+          ) : stats.totalPhotos === 0 ? (
+            <View style={styles.message}>
+              <AppText tone="secondary">
+                {chips.length > 0
+                  ? 'No photos match these filters.'
+                  : 'No photos yet.'}
+              </AppText>
+            </View>
+          ) : (
+            // The old charts stay up, dimmed, while new filters load.
+            <View style={{ opacity: loading ? 0.5 : 1 }}>
+              <StatsCharts stats={stats} actions={markActions} />
+            </View>
           )}
         </ScrollView>
       </View>
@@ -169,13 +228,21 @@ const styles = StyleSheet.create({
   body: { flex: 1, flexDirection: 'row' },
   content: { flex: 1, minWidth: 0 },
   scroll: {
-    padding: SPACING.MEDIUM,
-    gap: SPACING.MEDIUM,
-    paddingBottom: SPACING.HUGE,
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
+    padding: SPACING.SMALL,
+    gap: SPACING.SMALL,
+  },
+  chips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
   },
   message: {
-    fontSize: FONT_SIZES.SMALL,
-    textAlign: 'center',
+    alignItems: 'center',
+    gap: SPACING.SMALL,
     paddingVertical: SPACING.LARGE,
   },
 });

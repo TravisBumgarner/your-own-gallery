@@ -54,7 +54,7 @@ MP4 with its location removed, and its thumbnail comes from 10% in. Search tags 
 from three frames (10%, 50%, 90%) shown to the model as one picture; faces and dogs aren't detected in videos. Really
 large ones are listed at the end of the run.
 
-**Lightroom:** install the preset (`File → Export → Add` →
+**Lightroom:** install the preset (`File → Export → Right Click User Presets` →
 `lightroom-export-presets/To Mobile Photo Gallery.lrtemplate`). It writes viewing
 copies named `<name>_exported_for_viewing_locally.jpg` — **do not change that
 suffix**. Export, then give `./ingest-and-sync` the export folder.

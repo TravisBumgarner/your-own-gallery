@@ -1,17 +1,34 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { usePathname, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '../lib/auth';
-import { type BottomBarItem, useBottomBarItems } from '../lib/bottomBar';
-import { useServerUrl } from '../lib/serverUrl';
-import { FONT_SIZES, SPACING } from '../styles/styleConsts';
+import {
+  type BottomBarItem,
+  useBottomBarItems,
+  useBottomBarOptions,
+} from '../lib/bottomBar';
+import { FONT_SIZES, SPACING, TOUCH } from '../styles/styleConsts';
 import type { Palette } from '../styles/usePalette';
 import { useTheme } from '../styles/useTheme';
 import { useMountTransition } from './AnimatedDialog';
+import { MOBILE_BREAKPOINT } from './SlidePanel';
+import { AppText, IconButton, Row } from './ui';
+
+/**
+ * Space the floating bar takes up above the bottom safe area. Scrolling
+ * content pads by this much (plus the inset) so the bar never covers its end.
+ */
+export const BOTTOM_BAR_CLEARANCE = 64;
 
 /** Widest the bar grows on large screens; it stretches to fit below that. */
 const MAX_WIDTH = 350;
@@ -35,22 +52,26 @@ export default function BottomBar() {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const { isAuthenticated, logout } = useAuth();
-  const serverUrl = useServerUrl();
   const items = useBottomBarItems();
+  const options = useBottomBarOptions();
+  const { width } = useWindowDimensions();
+  // Phones get a full-width docked bar with thumb-sized buttons; wider
+  // screens keep the small floating one.
+  const isMobile = width < MOBILE_BREAKPOINT;
   const [menuOpen, setMenuOpen] = useState(false);
-  const menu = useMountTransition(menuOpen, theme.motion.base, theme.motion.fast);
+  const menu = useMountTransition(
+    menuOpen,
+    theme.motion.base,
+    theme.motion.fast,
+  );
 
   const menuStyle = useAnimatedStyle(() => ({
     opacity: menu.progress.value,
     transform: [{ translateY: (1 - menu.progress.value) * 8 }],
   }));
 
-  if (!isAuthenticated || pathname === '/login') return null;
+  if (!isAuthenticated || pathname === '/login' || options.hidden) return null;
 
-  // Both "Switch server" and "Log out" end on the login screen (logout flips
-  // auth → the unauthenticated Redirect). The server field there is prefilled
-  // and editable, so logging out is the path to a new server; the distinct
-  // label just signals intent.
   const menuItems: MenuNavItem[] = [
     {
       icon: 'photo-library',
@@ -58,11 +79,18 @@ export default function BottomBar() {
       onPress: () => router.replace('/'),
     },
     { icon: 'bar-chart', label: 'Stats', onPress: () => router.push('/stats') },
-    { icon: 'dns', label: 'Switch server', onPress: logout },
+    // Only on screens that have settings of their own to open.
+    ...(options.onOpenSettings
+      ? [
+          {
+            icon: 'tune' as const,
+            label: 'Settings',
+            onPress: options.onOpenSettings,
+          },
+        ]
+      : []),
     { icon: 'logout', label: 'Log out', onPress: logout },
   ];
-
-  const serverHost = serverUrl.replace(/^https?:\/\//i, '') || 'No server';
 
   return (
     <>
@@ -78,14 +106,33 @@ export default function BottomBar() {
       ) : null}
 
       <View
-        style={[styles.wrap, { paddingBottom: insets.bottom + SPACING.SMALL }]}
+        style={[
+          styles.wrap,
+          isMobile
+            ? styles.wrapDocked
+            : { paddingBottom: insets.bottom + SPACING.SMALL },
+        ]}
         pointerEvents="box-none"
       >
-        <View style={[styles.bar, theme.surfaces.bar]}>
+        <View
+          style={[
+            styles.bar,
+            theme.surfaces.bar,
+            isMobile && [
+              styles.barDocked,
+              { paddingBottom: insets.bottom + 8 },
+            ],
+          ]}
+        >
           {/* Left: screen-specific actions. */}
-          <View style={styles.leftGroup}>
+          <View style={[styles.leftGroup, isMobile && styles.leftGroupDocked]}>
             {items.map((item) => (
-              <BarButton key={item.key} item={item} palette={palette} />
+              <BarButton
+                key={item.key}
+                item={item}
+                palette={palette}
+                touch={isMobile}
+              />
             ))}
           </View>
 
@@ -93,64 +140,62 @@ export default function BottomBar() {
           <View>
             {menu.mounted ? (
               <Animated.View
-                style={[styles.popover, theme.surfaces.popover, menuStyle]}
+                style={[
+                  styles.popover,
+                  theme.surfaces.popover,
+                  isMobile && styles.popoverTouch,
+                  menuStyle,
+                ]}
               >
-                <View
-                  style={[
-                    styles.serverHeader,
-                    {
-                      borderBottomWidth: Math.max(theme.hairline, 1),
-                      borderBottomColor: palette.divider,
-                    },
-                  ]}
-                >
-                  <MaterialIcons
-                    name="dns"
-                    size={14}
-                    color={palette.textSecondary}
-                  />
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.serverHost,
-                      { color: palette.textSecondary },
-                    ]}
-                  >
-                    {serverHost}
-                  </Text>
-                </View>
-                {menuItems.map((item) => (
-                  <Pressable
-                    key={item.label}
-                    onPress={() => {
-                      setMenuOpen(false);
-                      item.onPress();
-                    }}
-                    accessibilityLabel={item.label}
-                    style={({ pressed }) => [
-                      styles.popoverItem,
-                      {
-                        backgroundColor: pressed
-                          ? palette.surfaceElevated
-                          : 'transparent',
-                      },
-                    ]}
-                  >
-                    <MaterialIcons
-                      name={item.icon}
-                      size={20}
-                      color={palette.textPrimary}
+                {menuItems.map((item) =>
+                  isMobile ? (
+                    <Row
+                      key={item.label}
+                      size="touch"
+                      icon={item.icon}
+                      label={item.label}
+                      selected={
+                        (item.label === 'Gallery' && pathname === '/') ||
+                        (item.label === 'Stats' && pathname === '/stats')
+                      }
+                      onPress={() => {
+                        setMenuOpen(false);
+                        item.onPress();
+                      }}
                     />
-                    <Text
-                      style={[
-                        styles.popoverLabel,
-                        { color: palette.textPrimary },
+                  ) : (
+                    <Pressable
+                      key={item.label}
+                      onPress={() => {
+                        setMenuOpen(false);
+                        item.onPress();
+                      }}
+                      accessibilityLabel={item.label}
+                      style={({ pressed }) => [
+                        styles.popoverItem,
+                        {
+                          backgroundColor: pressed
+                            ? palette.surfaceElevated
+                            : 'transparent',
+                        },
                       ]}
                     >
-                      {item.label}
-                    </Text>
-                  </Pressable>
-                ))}
+                      <MaterialIcons
+                        name={item.icon}
+                        size={20}
+                        color={palette.textPrimary}
+                      />
+                      <Text
+                        style={[
+                          styles.popoverLabel,
+                          { color: palette.textPrimary },
+                        ]}
+                      >
+                        {item.label}
+                      </Text>
+                    </Pressable>
+                  ),
+                )}
               </Animated.View>
             ) : null}
 
@@ -163,6 +208,7 @@ export default function BottomBar() {
                 onPress: () => setMenuOpen((v) => !v),
               }}
               palette={palette}
+              touch={isMobile}
             />
           </View>
         </View>
@@ -174,10 +220,88 @@ export default function BottomBar() {
 function BarButton({
   item,
   palette,
+  touch,
 }: {
   item: BottomBarItem;
   palette: Palette;
+  /** Phone sizing: 52px tall with a readable caption. */
+  touch: boolean;
 }) {
+  if (touch && item.variant === 'wide') {
+    // The box holds two separate buttons side by side (open, and clear):
+    // a button can't sit inside another button.
+    return (
+      <View
+        style={[
+          styles.wideButton,
+          {
+            backgroundColor: palette.background,
+            borderColor: palette.textSecondary,
+          },
+        ]}
+      >
+        <Pressable
+          onPress={item.onPress}
+          accessibilityRole="button"
+          accessibilityLabel={item.label}
+          style={({ pressed }) => [
+            styles.wideMain,
+            { opacity: pressed ? 0.6 : 1 },
+          ]}
+        >
+          <MaterialIcons
+            name={item.icon}
+            size={16}
+            color={palette.textPrimary}
+          />
+          <AppText variant="body" numberOfLines={1} style={styles.wideLabel}>
+            {item.label}
+          </AppText>
+        </Pressable>
+        {item.onClear ? (
+          <IconButton
+            icon="close"
+            label={`Clear ${item.label}`}
+            onPress={item.onClear}
+            size={TOUCH.BUTTON - 2}
+            iconSize={14}
+          />
+        ) : null}
+      </View>
+    );
+  }
+  if (touch) {
+    return (
+      <Pressable
+        onPress={item.onPress}
+        accessibilityRole="button"
+        accessibilityLabel={
+          item.badge ? `${item.label}, ${item.badge} on` : item.label
+        }
+        accessibilityState={{ selected: !!item.active }}
+        style={({ pressed }) => [
+          styles.touchButton,
+          { opacity: pressed ? 0.6 : 1 },
+        ]}
+      >
+        <MaterialIcons
+          name={item.icon}
+          size={18}
+          color={item.active ? palette.primary : palette.textPrimary}
+        />
+        <AppText variant="meta" numberOfLines={1}>
+          {item.label}
+        </AppText>
+        {item.badge ? (
+          <View style={[styles.badge, { backgroundColor: palette.primary }]}>
+            <AppText variant="caption" weight="bold" tone="contrast" tabular>
+              {item.badge}
+            </AppText>
+          </View>
+        ) : null}
+      </Pressable>
+    );
+  }
   return (
     <Pressable
       onPress={item.onPress}
@@ -222,6 +346,65 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexShrink: 1,
   },
+  // Phone: the bar spans the screen and sits flush with its bottom edge.
+  wrapDocked: {
+    paddingHorizontal: 0,
+  },
+  barDocked: {
+    maxWidth: '100%',
+    gap: 6,
+    paddingHorizontal: 9,
+    paddingTop: 8,
+    borderLeftWidth: 0,
+    borderRightWidth: 0,
+    borderBottomWidth: 0,
+    borderRadius: 0,
+  },
+  leftGroupDocked: {
+    flex: 1,
+    gap: 6,
+  },
+  wideButton: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: TOUCH.BUTTON,
+    borderWidth: 1,
+  },
+  wideMain: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: '100%',
+    paddingHorizontal: 10,
+  },
+  wideLabel: {
+    flex: 1,
+    minWidth: 0,
+  },
+  // Sits on the icon's top-right corner.
+  badge: {
+    position: 'absolute',
+    top: 0,
+    right: 4,
+    minWidth: 14,
+    height: 14,
+    paddingHorizontal: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 7,
+  },
+  touchButton: {
+    minWidth: 45,
+    height: TOUCH.BUTTON,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    paddingHorizontal: SPACING.TINY,
+  },
   button: {
     minWidth: 44,
     alignItems: 'center',
@@ -242,16 +425,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     elevation: 8,
   },
-  serverHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.TINY,
-    paddingHorizontal: SPACING.MEDIUM,
-    paddingVertical: SPACING.SMALL,
-  },
-  serverHost: {
-    fontSize: 12,
-    flex: 1,
+  popoverTouch: {
+    minWidth: 200,
   },
   popoverItem: {
     flexDirection: 'row',
