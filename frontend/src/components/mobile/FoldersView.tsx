@@ -45,7 +45,7 @@ function ancestors(path: string): string[] {
  * leaves the sheet open; the separate arrow button opens or closes it.
  */
 export default function FoldersView({ data }: { data: SheetData }) {
-  const { filters, counts, catalog, apply } = data;
+  const { filters, counts, countsStale, catalog, apply } = data;
   const { colors } = useTheme();
   const current = filters.folder ?? '';
   const nodes = useMemo(() => buildNodes(catalog.folders), [catalog.folders]);
@@ -83,6 +83,7 @@ export default function FoldersView({ data }: { data: SheetData }) {
           counts?.folders,
           node.path,
           selected,
+          countsStale,
         );
         const isOpen = open.has(node.path);
         return (

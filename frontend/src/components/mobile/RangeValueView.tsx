@@ -77,7 +77,7 @@ export default function RangeValueView({
   kind,
   onBack,
 }: RangeValueViewProps) {
-  const { filters, counts, catalog, apply } = data;
+  const { filters, counts, countsStale, catalog, apply } = data;
   const config = CONFIG[kind];
   const listRef = useRef<FlatList<number>>(null);
   const [jumpText, setJumpText] = useState('');
@@ -212,7 +212,7 @@ export default function RangeValueView({
               label={config.format(item)}
               meta={count?.toLocaleString('en-US')}
               selected={selected}
-              disabled={count === 0 && !selected}
+              disabled={!countsStale && count === 0 && !selected}
               divider
               onPress={() => {
                 const next = tapValue({ range, pending }, item);

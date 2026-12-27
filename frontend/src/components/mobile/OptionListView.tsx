@@ -64,7 +64,7 @@ export default function OptionListView({
   kind,
   onBack,
 }: OptionListViewProps) {
-  const { filters, counts, catalog, apply } = data;
+  const { filters, counts, countsStale, catalog, apply } = data;
   const config = CONFIG[kind];
   const [text, setText] = useState('');
 
@@ -135,6 +135,7 @@ export default function OptionListView({
             counts?.[config.counts],
             item.value,
             isSelected,
+            countsStale,
           );
           return (
             <Row

@@ -70,7 +70,7 @@ export default function FiltersView({
   openRow,
   onOpenRowChange,
 }: FiltersViewProps) {
-  const { filters, counts, catalog, apply } = data;
+  const { filters, counts, countsStale, catalog, apply } = data;
   const theme = useTheme();
   const { colors } = theme;
 
@@ -84,7 +84,12 @@ export default function FiltersView({
     const selected = listValues(filters, filterKey);
     return values.map((value) => {
       const isSelected = selected.includes(value);
-      const state = optionState(counts?.[countsKey], value, isSelected);
+      const state = optionState(
+        counts?.[countsKey],
+        value,
+        isSelected,
+        countsStale,
+      );
       return (
         <Chip
           key={value}
@@ -354,7 +359,12 @@ export default function FiltersView({
               ) : null}
               {years.map((year) => {
                 const selected = isYear(year);
-                const state = optionState(yearTotals, year, selected);
+                const state = optionState(
+                  yearTotals,
+                  year,
+                  selected,
+                  countsStale,
+                );
                 return (
                   <Chip
                     key={year}
@@ -399,7 +409,12 @@ export default function FiltersView({
               ] as const
             ).map(([value, label]) => {
               const selected = filters.mediaType === value;
-              const state = optionState(counts?.mediaTypes, value, selected);
+              const state = optionState(
+                counts?.mediaTypes,
+                value,
+                selected,
+                countsStale,
+              );
               return (
                 <Chip
                   key={value}
@@ -434,6 +449,7 @@ export default function FiltersView({
                   counts?.orientations,
                   value,
                   selected,
+                  countsStale,
                 );
                 return (
                   <Chip
@@ -462,6 +478,7 @@ export default function FiltersView({
                   counts?.aspectRatios,
                   ratio,
                   selected,
+                  countsStale,
                 );
                 return (
                   <Chip

@@ -23,6 +23,8 @@ export interface SheetData {
   filters: PhotoFilters;
   /** Null until the first counts reply; options then show no number. */
   counts: FilterCounts | null;
+  /** The counts are for the previous filters; new ones are on their way. */
+  countsStale: boolean;
   catalog: Catalog;
   apply: (
     next: PhotoFilters,
@@ -41,14 +43,16 @@ export interface SheetData {
 /**
  * The number and enabled state for one option. Before counts arrive nothing
  * is disabled; after, an option that would give no photos is, unless it is
- * already picked (so it can still be turned off).
+ * already picked (so it can still be turned off). Stale counts disable
+ * nothing, since the option may have photos under the new filters.
  */
 export function optionState(
   counts: Record<string, number> | undefined,
   value: string,
   selected: boolean,
+  stale: boolean,
 ): { count: number | undefined; disabled: boolean } {
   if (!counts) return { count: undefined, disabled: false };
   const count = counts[value] ?? 0;
-  return { count, disabled: isOptionDisabled(count, selected) };
+  return { count, disabled: !stale && isOptionDisabled(count, selected) };
 }

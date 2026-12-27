@@ -66,7 +66,7 @@ export default function FilterSheet({
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardInset();
   const { catalog, status, retry } = useCatalogState();
-  const { counts } = useFilterCounts(filters, true);
+  const { counts, stale: countsStale } = useFilterCounts(filters, true);
 
   const data = useMemo<SheetData | null>(
     () =>
@@ -74,12 +74,13 @@ export default function FilterSheet({
         ? {
             filters,
             counts,
+            countsStale,
             catalog,
             apply: onFiltersChange,
             update: onFiltersUpdate,
           }
         : null,
-    [filters, counts, catalog, onFiltersChange, onFiltersUpdate],
+    [filters, counts, countsStale, catalog, onFiltersChange, onFiltersUpdate],
   );
 
   // People starts open: it is the commonest way in.

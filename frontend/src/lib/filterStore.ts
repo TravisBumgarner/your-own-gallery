@@ -20,6 +20,8 @@ import type { PhotoFilters } from './types';
 let current: PhotoFilters = normalizeFilters(initialFilters ?? DEFAULT_FILTERS);
 // False only on native, until the saved filters have been read from storage.
 let ready = filtersKnownAtStart;
+// Set by any change, so filters that finish loading late can't undo it.
+let changed = false;
 const listeners = new Set<() => void>();
 
 const emit = () => {
@@ -52,6 +54,7 @@ export function setFilters(next: PhotoFilters, options: SetOptions = {}): void {
   const normalized = normalizeFilters(next);
   if (sameFilters(normalized, current)) return;
   current = normalized;
+  changed = true;
   saveFilters(current, options.history ?? 'push');
   emit();
 }
@@ -82,7 +85,7 @@ onFiltersNavigated((filters) => {
 // Native: pick up the filters saved last time the app was open.
 if (!ready) {
   loadStoredFilters().then((stored) => {
-    if (stored) current = stored;
+    if (stored && !changed) current = stored;
     ready = true;
     emit();
   });

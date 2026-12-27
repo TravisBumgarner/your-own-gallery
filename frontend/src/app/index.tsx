@@ -284,6 +284,8 @@ export default function HomeScreen() {
     setPage(1);
     setWindowStart(0);
     setTopSectionKey(null);
+    // A scrubber jump still waiting to load belonged to the old results.
+    setScrollTarget(null);
     stallOffsetRef.current = null;
     fetchPhotos({ page: 1 }, filters, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
