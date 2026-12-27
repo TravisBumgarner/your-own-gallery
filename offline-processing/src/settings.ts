@@ -49,6 +49,16 @@ const settingsSchema = z
           .default({}),
       })
       .default({}),
+    videos: z
+      .object({
+        // Videos are re-encoded to H.264 at most this tall (720 = 720p).
+        shortEdge: z.number().int().positive().default(720),
+        // Size: 3 Mbps is about 23 MB a minute.
+        maxBitrateMbps: z.number().positive().default(3),
+        // Videos stored at this size or more are listed at the end of a run.
+        largeFileMb: z.number().positive().default(100),
+      })
+      .default({}),
     ingest: z
       .object({
         // Images processed per parallel batch during scan/ingest.

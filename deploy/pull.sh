@@ -2,8 +2,11 @@
 set -euo pipefail
 
 # Get this computer ready to add photos to the live gallery:
-#   pull.sh --check   the server is reachable, has the app, and is writable
-#   pull.sh           download the gallery (data/out) if it isn't here yet
+#   pull.sh --check   the server is reachable, has the app, and is writable, and
+#                     the photo storage (R2) answers
+#   pull.sh --check --current   also: the site has nothing newer than this computer
+#   pull.sh           download whatever is missing from the gallery (data/out):
+#                     photos and thumbnails from R2, the database from the server
 #
 # Processing adds to the existing gallery and publishing replaces the site's
 # database, so the whole gallery (database AND photos) must be here first. An
@@ -23,17 +26,30 @@ SSH_KEY="${DEPLOY_SSH_KEY:-}"; SSH_KEY="${SSH_KEY/#\~/$HOME}"
 KEYOPT=""; [ -n "$SSH_KEY" ] && KEYOPT="-i $SSH_KEY"
 SSH="ssh $KEYOPT -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new"
 LOCAL_OUT="$ROOT/data/out"
+# Its date is when the gallery here was last verified. The app reads it.
+VERIFIED="$ROOT/data/.gallery-verified"
 SUMMARY="@@PG_SUMMARY@@"
+STATUS="@@PG_STATUS@@"
 
 if [ "${1:-}" = "--check" ]; then
   if ! $SSH "$REMOTE" true; then
-    echo "✖ Can't connect to $REMOTE — check Settings → Server settings."
+    echo "✖ Can't connect to $REMOTE — check the server address and key."
     exit 1
   fi
   if ! $SSH "$REMOTE" "test -f '$REMOTE_DIR/dist/boot.js' && mkdir -p '$REMOTE_DIR/data/out' && test -w '$REMOTE_DIR/data/out'"; then
     echo "✖ The app isn't deployed at $REMOTE_DIR (merge to main), or data/out isn't writable."
     exit 1
   fi
+  if [ "${2:-}" = "--current" ]; then
+    SERVER_GEN="$($SSH "$REMOTE" "cat '$REMOTE_DIR/data/out/db/fat-generation' 2>/dev/null || echo 0" | tr -d '[:space:]')"
+    LOCAL_GEN="$(cat "$LOCAL_OUT/db/fat-generation" 2>/dev/null || echo 0)"
+    if [ "$SERVER_GEN" -gt "$LOCAL_GEN" ]; then
+      echo "✖ The site has newer photos than this computer. Quit, start again, and"
+      echo "  say yes to checking the gallery."
+      exit 1
+    fi
+  fi
+  (cd offline-processing && npx tsx src/media.ts check)
   echo "$SUMMARY ready to publish to $REMOTE"
   exit 0
 fi
@@ -54,14 +70,10 @@ const photos = get('SELECT count(*) AS v FROM photos') ?? 0;
 console.log(photos ? (get(\"SELECT value AS v FROM meta WHERE key = 'generation'\") ?? 0) : 'none');
 ")"
 
-if [ "$LOCAL_GEN" != "none" ]; then
-  if [ "$SERVER_GEN" != "none" ] && [ "$SERVER_GEN" -gt "$LOCAL_GEN" ]; then
-    echo "✖ The site has newer work (version $SERVER_GEN) than this computer (version $LOCAL_GEN)."
-    echo "  Rename the data/ folder and run again to download the current gallery."
-    exit 1
-  fi
-  echo "$SUMMARY already on this computer"
-  exit 0
+if [ "$LOCAL_GEN" != "none" ] && [ "$SERVER_GEN" != "none" ] && [ "$SERVER_GEN" -gt "$LOCAL_GEN" ]; then
+  echo "✖ The site has newer work (version $SERVER_GEN) than this computer (version $LOCAL_GEN)."
+  echo "  Rename the data/ folder and run again to download the current gallery."
+  exit 1
 fi
 
 if [ "$SERVER_GEN" = "none" ]; then
@@ -69,7 +81,17 @@ if [ "$SERVER_GEN" = "none" ]; then
   exit 0
 fi
 
-echo "Downloading the gallery from $REMOTE …"
 mkdir -p "$LOCAL_OUT"
-rsync -azPh -e "$SSH" --timeout=300 "$REMOTE:$REMOTE_DIR/data/out/" "$LOCAL_OUT/"
-echo "$SUMMARY downloaded"
+
+# A gallery still being downloaded must match exactly; a finished one may hold
+# newer versions of its own, so there only the names count.
+EXACT=""
+[ "$LOCAL_GEN" = "none" ] && EXACT="--exact"
+(cd offline-processing && npx tsx src/media.ts pull $EXACT)
+
+# The database comes last, and only when there isn't a working one here.
+if [ "$LOCAL_GEN" = "none" ]; then
+  echo "$STATUS photos done, downloading the database"
+  rsync -az -e "$SSH" --timeout=300 --exclude /images --exclude /thumbnails "$REMOTE:$REMOTE_DIR/data/out/" "$LOCAL_OUT/"
+fi
+touch "$VERIFIED"

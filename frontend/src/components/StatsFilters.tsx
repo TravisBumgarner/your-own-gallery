@@ -11,6 +11,7 @@ import DateRangeCalendar from './DateRangeCalendar';
 import {
   ExpandSectionButton,
   FilterBadge,
+  MediaTypeChips,
   MultiSelectStringChips,
 } from './FilterPanel';
 import FilterListModal, { type FilterListOption } from './FilterListModal';
@@ -86,6 +87,31 @@ export default function StatsFilters({
 
   const renderSection = (key: StatsFilterKey) => {
     switch (key) {
+      case 'mediaType':
+        return (
+          <CollapsibleSection
+            key="mediaType"
+            title="Photos / videos"
+            expanded={!!open.mediaType}
+            onToggle={() => toggle('mediaType')}
+            active={!!filters.mediaType}
+            badge={
+              filters.mediaType ? (
+                <FilterBadge
+                  label="Photos / videos"
+                  palette={palette}
+                  onClear={() => onChange({ mediaType: undefined })}
+                />
+              ) : null
+            }
+          >
+            <MediaTypeChips
+              value={filters.mediaType}
+              onChange={(mediaType) => onChange({ mediaType })}
+              palette={palette}
+            />
+          </CollapsibleSection>
+        );
       case 'date':
         return (
           <CollapsibleSection

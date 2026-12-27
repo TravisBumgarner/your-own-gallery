@@ -27,6 +27,12 @@ const schema = z.object({
   MODEL_CACHE_DIR: z.string().min(1),
   // file://… — media is served from local disk. Unset = legacy ../public.
   STORAGE_URL: z.string().optional(),
+  // Photos and videos come from Cloudflare R2 when these are set, otherwise from
+  // STORAGE_URL (local development). The key only needs to read.
+  R2_ACCOUNT_ID: z.string().optional(),
+  R2_BUCKET: z.string().optional(),
+  R2_READ_KEY_ID: z.string().optional(),
+  R2_READ_SECRET: z.string().optional(),
 });
 
 export type Config = z.infer<typeof schema>;
@@ -39,7 +45,7 @@ function loadConfig(): Config {
       console.error(`   ${issue.path.join('.') || '(config)'}: ${issue.message}`);
     }
     console.error(
-      '  Fix backend/.env (or re-run ./ingest-and-sync --setup), then restart.',
+      '  Fix backend/.env, then restart.',
     );
     process.exit(1);
   }

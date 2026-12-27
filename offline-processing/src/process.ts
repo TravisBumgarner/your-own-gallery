@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import { extractExifData } from '@/exif.js';
+import { hashFile } from '@/hash.js';
 import {
   approximateAspectRatio,
   createThumbnail,
@@ -10,6 +12,12 @@ import {
   transferFullImage,
 } from '@/image.js';
 import { deriveTagsFromPath } from '@/scan.js';
+import {
+  FRAME_POSITIONS,
+  probeVideo,
+  transcodeVideo,
+  videoFrame,
+} from '@/video.js';
 
 export interface PhotoRecord {
   uuid: string;
@@ -33,9 +41,11 @@ export interface PhotoRecord {
   rating: number | null;
   label: string | null;
   keywords: string | null;
+  /** Seconds; null for photos. */
+  duration: number | null;
 }
 
-function generateUUID(relativePath: string, dateCaptured: Date | null): string {
+export function generateUUID(relativePath: string, dateCaptured: Date | null): string {
   const dateStr = dateCaptured ? dateCaptured.toISOString() : 'no-date';
   const uniqueString = `${relativePath}-${dateStr}`;
   return createHash('sha256')
@@ -44,20 +54,23 @@ function generateUUID(relativePath: string, dateCaptured: Date | null): string {
     .substring(0, 32);
 }
 
+/** Returns null when the photo is already in the gallery. */
 export async function processImage(
   imagePath: string,
   sourceDir: string,
   outputDir: string,
   thumbnailDir: string,
   fileTransferMode: 'copy' | 'cut',
-): Promise<PhotoRecord> {
+  knownHashes: ReadonlySet<string>,
+): Promise<PhotoRecord | null> {
   const filename = path.basename(imagePath);
 
   // Content hash of the source bytes — the stable anchor for reattaching labels
   // across re-clustering (see shared/labels.ts).
-  const contentHash = createHash('sha256')
-    .update(await fs.readFile(imagePath))
-    .digest('hex');
+  const contentHash = await hashFile(imagePath);
+
+  // This exact file is already in the gallery, whatever its name or folder.
+  if (knownHashes.has(contentHash)) return null;
 
   const imageMetadata = await sharp(imagePath).metadata();
   const { width = 0, height = 0, size = 0, format } = imageMetadata;
@@ -120,5 +133,70 @@ export async function processImage(
     mimeType: format ? `image/${format}` : 'image/jpeg',
     ...exifData,
     keywords,
+    duration: null,
   };
+}
+
+/** The video counterpart of processImage: stores a web-friendly copy, with its
+ * thumbnail taken from a little way in. Returns null when it's already in the
+ * gallery. */
+export async function processVideo(
+  videoPath: string,
+  sourceDir: string,
+  outputDir: string,
+  thumbnailDir: string,
+  fileTransferMode: 'copy' | 'cut',
+  knownHashes: ReadonlySet<string>,
+  onProgress: (fraction: number) => void,
+): Promise<PhotoRecord | null> {
+  // Of the source, not the converted copy, so a re-export is recognized.
+  const contentHash = await hashFile(videoPath);
+  if (knownHashes.has(contentHash)) return null;
+
+  const source = await probeVideo(videoPath);
+  const exifData = await extractExifData(videoPath);
+  // No date inside the video: go by the file's own.
+  exifData.dateCaptured ??= (await fs.stat(videoPath)).mtime;
+  const uuid = generateUUID(
+    path.relative(sourceDir, videoPath),
+    exifData.dateCaptured,
+  );
+  const videoFilename = `${uuid}.mp4`;
+  const thumbnailFilename = `thumb_${uuid}.jpg`;
+
+  // Converted outside the gallery, so an interrupted run leaves no half file.
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'gallery-video-'));
+  try {
+    const converted = path.join(workDir, videoFilename);
+    await transcodeVideo(videoPath, converted, source, onProgress);
+    const { width, height, duration } = await probeVideo(converted);
+    const { size } = await fs.stat(converted);
+
+    const frame = await videoFrame(converted, duration, FRAME_POSITIONS[0]);
+    await createThumbnail(frame, path.join(thumbnailDir, thumbnailFilename));
+    const blurhash = await generateBlurhash(frame);
+
+    await fs.copyFile(converted, path.join(outputDir, videoFilename));
+    if (fileTransferMode === 'cut') await fs.unlink(videoPath);
+
+    const tags = deriveTagsFromPath(videoPath, sourceDir);
+    return {
+      uuid,
+      contentHash,
+      filename: path.basename(videoPath),
+      originalPath: videoFilename,
+      thumbnailPath: `thumbnails/${thumbnailFilename}`,
+      blurhash,
+      width,
+      height,
+      aspectRatio: approximateAspectRatio(width, height),
+      fileSize: size,
+      mimeType: 'video/mp4',
+      ...exifData,
+      keywords: tags.length > 0 ? JSON.stringify(tags) : null,
+      duration,
+    };
+  } finally {
+    await fs.rm(workDir, { recursive: true, force: true });
+  }
 }

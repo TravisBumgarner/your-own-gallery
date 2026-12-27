@@ -10,6 +10,7 @@ import {
 const STORAGE_KEY = 'photoGallery.settings.v1';
 
 export type FilterSectionKey =
+  | 'mediaType'
   | 'rating'
   | 'label'
   | 'aspectRatio'
@@ -25,6 +26,7 @@ export type FilterSectionKey =
   | 'dogs';
 
 export const FILTER_SECTIONS: { key: FilterSectionKey; label: string }[] = [
+  { key: 'mediaType', label: 'Photos / videos' },
   { key: 'rating', label: 'Rating' },
   { key: 'label', label: 'Label' },
   { key: 'aspectRatio', label: 'Aspect ratio' },
@@ -55,9 +57,10 @@ export function getAutoColumnCount(width: number): number {
 
 // ── Stats page: filter sections and charts ──────────────────────────────────
 
-export type StatsFilterKey = 'date' | 'camera' | 'lens';
+export type StatsFilterKey = 'mediaType' | 'date' | 'camera' | 'lens';
 
 export const STATS_FILTERS: { key: StatsFilterKey; label: string }[] = [
+  { key: 'mediaType', label: 'Photos / videos' },
   { key: 'date', label: 'Date range' },
   { key: 'camera', label: 'Camera' },
   { key: 'lens', label: 'Lens' },

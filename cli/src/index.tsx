@@ -3,24 +3,8 @@ import React from 'react';
 import { render } from 'ink';
 import { App } from './App.js';
 import { resetCleanup, stopServices } from './cleanup.js';
-import { migrateConfig, nukeEverything } from './configFiles.js';
+import { ensureConfig, migrateConfig } from './configFiles.js';
 import { killAll } from './exec.js';
-
-// TEMPORARY testing flag (remove later): reset to a fresh-checkout state, then
-// continue into a clean first-run setup. Handled before anything reads config.
-if (process.argv.includes('--nuke-everything')) {
-  const removed = nukeEverything();
-  console.log('🧨  --nuke-everything: reset to a fresh state (temporary flag).');
-  if (removed.length) for (const p of removed) console.log(`   removed ${p}`);
-  else console.log('   (nothing to remove — already clean)');
-  console.log('');
-}
-
-// The wizard already gates Create behind an explicit, count-bearing confirm
-// screen (App's 'create-confirm'), and clear-local-db runs non-interactively
-// under the step Runner where it can't prompt — so let it skip its own typed
-// prompt. Consent lives in the wizard, not here.
-process.env.OP_FORCE = '1';
 
 // Tell pipeline tasks they're driven by this UI, so progress.ts emits structured
 // status/summary lines the Runner renders (instead of plain-text logging).
@@ -28,8 +12,10 @@ process.env.PG_UI = '1';
 
 // Fix configs written under the old Docker model (host.docker.internal → localhost).
 if (migrateConfig()) {
-  console.log('Updated config: host.docker.internal → localhost (now native).');
+  console.log('Updated your saved settings.');
 }
+
+ensureConfig();
 
 // Clear any stale services marker so shutdown only stops what THIS run starts.
 resetCleanup();
@@ -41,17 +27,11 @@ if (args.includes('--help') || args.includes('-h')) {
 
 Usage:
   ./ingest-and-sync            Run the Source → Process → Sync wizard
-  ./ingest-and-sync --setup    Re-run setup (photo folder, model host, storage, password)
-  ./ingest-and-sync --nuke-everything   TEMP: wipe all local state, start fresh
   ./ingest-and-sync --help     Show this help
 
-Setup runs automatically on first use. After that, your prompt choices are
-remembered — just press enter through them. Config lives in
-offline-processing/.cli-cache and backend/.env.`);
+Your answers are remembered — just press enter through them.`);
   process.exit(0);
 }
-
-const forceSetup = args.includes('--setup');
 
 // Graceful shutdown: whatever ends the app — a finished run, a failed step, a
 // signal, or an uncaught error — first tears down every spawned task (the
@@ -73,7 +53,7 @@ function shutdown(code: number, headline: string): void {
   process.exit(code);
 }
 
-app = render(<App forceSetup={forceSetup} />);
+app = render(<App />);
 
 // Register AFTER render: Ink clears existing signal listeners while it mounts, so
 // handlers added before render() get silently wiped. A safety net for signals

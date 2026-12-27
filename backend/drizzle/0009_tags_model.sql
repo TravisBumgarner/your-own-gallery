@@ -1,0 +1,1 @@
+ALTER TABLE `photos` ADD `tags_model` text;

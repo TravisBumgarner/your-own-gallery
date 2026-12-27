@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { isNull, sql } from 'drizzle-orm';
+import { inArray, isNull, sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import { createDb } from 'shared/db';
 import { photos } from 'shared/db/schema';
@@ -7,6 +7,13 @@ import { WasmEmbedder } from 'shared/embed';
 import { imagesDir, loadConfig, modelCacheDir } from '@/config.js';
 import { fmtDuration, status, summary } from '@/progress.js';
 import { settings } from '@/settings.js';
+import {
+  askInBrowser,
+  PREVIEW_COUNT,
+  type Preview,
+  STOPPED_EXIT_CODE,
+} from '@/tag-preview.js';
+import { FRAME_POSITIONS, videoFrame } from '@/video.js';
 
 const RETRY_DELAYS_MS = [500, 1500, 3500];
 
@@ -71,6 +78,13 @@ async function serverParallelism(
 // the encode time dramatically.
 const MAX_IMAGE_EDGE = 1024;
 
+// The longest answer allowed: room for about 25 tags. Without it the model now
+// and then carries on for hundreds, mostly repeats.
+const MAX_ANSWER_TOKENS = 100;
+
+const VIDEO_NOTE =
+  'The image shows three moments from one video. Tag what happens in the video, not the layout; it isn’t a screenshot or collage.\n\n';
+
 // If this many requests fail in a row (with no success resetting the streak),
 // the server is down/dying (e.g. OOM-killed) — stop hammering it and abort the
 // run with a non-zero exit instead of "failing" every remaining image silently.
@@ -81,6 +95,7 @@ async function callGenerateOnce(
   model: string,
   apiKey: string | undefined,
   imageBase64: string,
+  prompt: string,
 ): Promise<string> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -97,11 +112,12 @@ async function callGenerateOnce(
       // (CPU) server trips fetch's ~300s headers-timeout; streaming keeps the
       // connection active and isn't killed by it.
       stream: true,
+      max_tokens: MAX_ANSWER_TOKENS,
       messages: [
         {
           role: 'user',
           content: [
-            { type: 'text', text: settings.tagging.prompt },
+            { type: 'text', text: prompt },
             {
               type: 'image_url',
               image_url: { url: `data:image/jpeg;base64,${imageBase64}` },
@@ -124,6 +140,7 @@ async function callGenerateOnce(
   const decoder = new TextDecoder();
   let buf = '';
   let content = '';
+  let cutOff = false;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -137,15 +154,32 @@ async function callGenerateOnce(
       if (data === '[DONE]') continue;
       try {
         const json = JSON.parse(data) as {
-          choices?: { delta?: { content?: string } }[];
+          choices?: {
+            delta?: { content?: string };
+            finish_reason?: string | null;
+          }[];
         };
         content += json.choices?.[0]?.delta?.content ?? '';
+        if (json.choices?.[0]?.finish_reason === 'length') cutOff = true;
       } catch {
         // ignore keep-alive / partial lines
       }
     }
   }
-  return content.trim();
+  const tags = cleanTags(content, cutOff);
+  if (!tags) {
+    throw new Error(
+      `${model} gave no tags — it may be a model that thinks first, which doesn’t work here`,
+    );
+  }
+  return tags;
+}
+
+/** The answer as a tidy list: no repeats, and no half-written last tag. */
+function cleanTags(answer: string, cutOff: boolean): string {
+  const tags = answer.split(/[,\n]/).map((t) => t.trim().toLowerCase());
+  if (cutOff && tags.length > 1) tags.pop();
+  return [...new Set(tags.filter(Boolean))].join(', ');
 }
 
 function isRetryable(err: unknown): boolean {
@@ -162,11 +196,18 @@ async function callGenerate(
   model: string,
   apiKey: string | undefined,
   imageBase64: string,
+  prompt: string,
 ): Promise<string> {
   let lastErr: unknown;
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
     try {
-      return await callGenerateOnce(modelHost, model, apiKey, imageBase64);
+      return await callGenerateOnce(
+        modelHost,
+        model,
+        apiKey,
+        imageBase64,
+        prompt,
+      );
     } catch (err) {
       lastErr = err;
       if (attempt === RETRY_DELAYS_MS.length || !isRetryable(err)) throw err;
@@ -201,6 +242,52 @@ async function resolveModel(modelHost: string, model: string): Promise<string> {
   } catch {
     return model;
   }
+}
+
+/** What the model looks at, as a base64 JPEG: the photo, or one picture of a few
+ * moments in a video. Downscaled to MAX_IMAGE_EDGE — full-res photos make the
+ * vision encoder crawl on CPU. .rotate() applies EXIF orientation. */
+async function imageToTag(
+  filePath: string,
+  duration: number | null,
+): Promise<string> {
+  const image = duration
+    ? await videoStrip(filePath, duration)
+    : sharp(filePath).rotate().resize(MAX_IMAGE_EDGE, MAX_IMAGE_EDGE, {
+        fit: 'inside',
+        withoutEnlargement: true,
+      });
+  return (await image.jpeg({ quality: 85 }).toBuffer()).toString('base64');
+}
+
+/** Frames spread through a video, in one picture: next to each other when
+ * they're tall, stacked when they're wide. */
+async function videoStrip(filePath: string, duration: number) {
+  const frames = await Promise.all(
+    FRAME_POSITIONS.map(async (at) =>
+      sharp(await videoFrame(filePath, duration, at))
+        .resize(640, 640, { fit: 'inside' })
+        .toBuffer({ resolveWithObject: true }),
+    ),
+  );
+  const { width, height } = frames[0].info;
+  const tall = height > width;
+  const gap = 8;
+  const whole = (size: number) => size * frames.length + gap * (frames.length - 1);
+  return sharp({
+    create: {
+      width: tall ? whole(width) : width,
+      height: tall ? height : whole(height),
+      channels: 3,
+      background: '#fff',
+    },
+  }).composite(
+    frames.map(({ data }, i) => ({
+      input: data,
+      left: tall ? i * (width + gap) : 0,
+      top: tall ? 0 : i * (height + gap),
+    })),
+  );
 }
 
 function vecToBuffer(vec: Float32Array): Buffer {
@@ -252,16 +339,32 @@ async function main() {
     await db.select({ count: sql<number>`count(*)` }).from(photos)
   )[0].count;
 
-  const untagged = await db
+  const allUntagged = await db
     .select({
       uuid: photos.uuid,
       filename: photos.filename,
       originalPath: photos.originalPath,
+      duration: photos.duration,
     })
     .from(photos)
     .where(isNull(photos.tags));
 
-  const alreadyTagged = totalRows - untagged.length;
+  // --preview tags only a few, from all through the list, then asks about them.
+  const preview = process.argv.includes('--preview');
+  if (preview && allUntagged.length <= PREVIEW_COUNT) {
+    summary('not needed, only a few to tag');
+    process.exit(0);
+  }
+  const untagged = preview
+    ? Array.from(
+        { length: PREVIEW_COUNT },
+        (_, i) =>
+          allUntagged[Math.floor(((i + 0.5) * allUntagged.length) / PREVIEW_COUNT)],
+      )
+    : allUntagged;
+  const previews: (Preview & { uuid: string })[] = [];
+
+  const alreadyTagged = totalRows - allUntagged.length;
 
   console.log(`--- Tagging ---`);
   console.log(
@@ -273,7 +376,7 @@ async function main() {
   console.log(`  Local DB:     ${localDbPath}`);
   console.log(`  Images dir:   ${localImagesDir}`);
   console.log(
-    `  DB rows:      ${totalRows} (${alreadyTagged} tagged, ${untagged.length} untagged)`,
+    `  DB rows:      ${totalRows} (${alreadyTagged} tagged, ${allUntagged.length} untagged)`,
   );
 
   let failed = 0;
@@ -360,29 +463,29 @@ async function main() {
         try {
           const t0 = Date.now();
           const filePath = path.join(localImagesDir, row.originalPath);
-          // Downscale to MAX_IMAGE_EDGE before sending — full-res photos make the
-          // vision encoder crawl on CPU. .rotate() applies EXIF orientation.
-          const b64 = (
-            await sharp(filePath)
-              .rotate()
-              .resize(MAX_IMAGE_EDGE, MAX_IMAGE_EDGE, {
-                fit: 'inside',
-                withoutEnlargement: true,
-              })
-              .jpeg({ quality: 85 })
-              .toBuffer()
-          ).toString('base64');
-          const tags = await callGenerate(modelHost, model, apiKey, b64);
+          const image = await imageToTag(filePath, row.duration);
+          const tags = await callGenerate(
+            modelHost,
+            model,
+            apiKey,
+            image,
+            (row.duration ? VIDEO_NOTE : '') + settings.tagging.prompt,
+          );
           const vec = await embedder.embed(tags);
           await db
             .update(photos)
             .set({
               tags,
+              tagsModel: model,
               tagsEmbedding: vecToBuffer(vec),
               updatedAt: new Date(),
             })
             .where(sql`${photos.uuid} = ${row.uuid}`);
           const tDone = Date.now();
+          if (preview) {
+            const { uuid, filename } = row;
+            previews.push({ uuid, filename, image, tags });
+          }
           processed++;
           consecutiveFailures = 0; // a success clears the systemic-failure streak
           const elapsed = (tDone - startTime) / 1000;
@@ -470,6 +573,23 @@ async function main() {
   if (failed > 0) {
     console.error(`\n${failed} image(s) failed to tag — exiting non-zero.`);
     process.exit(1);
+  }
+  if (preview) {
+    const answer = await askInBrowser(previews, model, remainingUntagged);
+    if (answer === 'stop') {
+      // Not good enough, so they get tagged again next time.
+      await db
+        .update(photos)
+        .set({ tags: null, tagsModel: null, tagsEmbedding: null })
+        .where(
+          inArray(
+            photos.uuid,
+            previews.map((p) => p.uuid),
+          ),
+        );
+      process.exit(STOPPED_EXIT_CODE);
+    }
+    summary('you said they look right');
   }
   process.exit(0);
 }

@@ -74,6 +74,8 @@ function getSectionActiveCount(
   filters: PhotoFilters,
 ): number {
   switch (key) {
+    case 'mediaType':
+      return filters.mediaType ? 1 : 0;
     case 'rating':
       return filters.rating && filters.rating > 0 ? 1 : 0;
     case 'label':
@@ -113,6 +115,8 @@ function getSectionActiveCount(
 /** Filter-key patch that resets a section to its inactive state. */
 function getSectionClear(key: FilterSectionKey): Partial<PhotoFilters> {
   switch (key) {
+    case 'mediaType':
+      return { mediaType: undefined };
     case 'rating':
       return { rating: undefined };
     case 'label':
@@ -230,6 +234,7 @@ export default function FilterPanel({
 
   // A section is shown only when toggled visible AND it has data to filter on.
   const sectionAvailable: Record<FilterSectionKey, boolean> = {
+    mediaType: true,
     rating: true,
     label: true,
     aspectRatio: true,
@@ -294,6 +299,14 @@ export default function FilterPanel({
 
   const renderSectionContent = (key: FilterSectionKey): React.ReactNode => {
     switch (key) {
+      case 'mediaType':
+        return (
+          <MediaTypeChips
+            value={filters.mediaType}
+            onChange={(mediaType) => onFilterChange({ mediaType })}
+            palette={palette}
+          />
+        );
       case 'rating':
         return (
           <View style={styles.row}>
@@ -781,6 +794,35 @@ function ToggleChip({
         {label}
       </Text>
     </Pressable>
+  );
+}
+
+export function MediaTypeChips({
+  value,
+  onChange,
+  palette,
+}: {
+  value: PhotoFilters['mediaType'];
+  onChange: (value: PhotoFilters['mediaType']) => void;
+  palette: ReturnType<typeof usePalette>;
+}) {
+  const options = [
+    { label: 'All', value: undefined },
+    { label: 'Photos', value: 'photo' },
+    { label: 'Videos', value: 'video' },
+  ] as const;
+  return (
+    <View style={styles.row}>
+      {options.map((o) => (
+        <ToggleChip
+          key={o.label}
+          label={o.label}
+          active={value === o.value}
+          onPress={() => onChange(o.value)}
+          palette={palette}
+        />
+      ))}
+    </View>
   );
 }
 

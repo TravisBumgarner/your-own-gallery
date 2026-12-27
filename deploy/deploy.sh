@@ -29,6 +29,14 @@ $SSH "$REMOTE" "test -f '$REMOTE_DIR/.env' && test -x '$REMOTE_DIR/run.sh'" || {
   exit 1
 }
 
+# Without these the photos wouldn't load: publishing sends them only to R2.
+for key in R2_ACCOUNT_ID R2_BUCKET R2_READ_KEY_ID R2_READ_SECRET; do
+  $SSH "$REMOTE" "grep -q '^$key=.' '$REMOTE_DIR/.env'" || {
+    echo "✖ $key is missing from $REMOTE_DIR/.env (see deploy/README.md)."
+    exit 1
+  }
+done
+
 echo "📋 Preparing deployment manifests…"
 # Backend manifest: drop the workspace "shared" dep (synced manually below).
 node -e "
@@ -74,6 +82,11 @@ $SSH "$REMOTE" "
 # Sync the shared package into node_modules AFTER install (so it survives it).
 rsync -az -e "$SSH" --delete --timeout=300 shared/dist/ "$REMOTE:$REMOTE_DIR/node_modules/shared/dist/"
 rsync -az -e "$SSH" --timeout=300 "$TMP/shared-package.json" "$REMOTE:$REMOTE_DIR/node_modules/shared/package.json"
+
+# The new code may expect columns the served DB doesn't have yet; boot adds them.
+# Before the first photos are published there's no DB to prepare.
+echo "🗄️  Preparing the database…"
+$SSH "$REMOTE" "cd '$REMOTE_DIR' && if [ -f data/out/db/latest ]; then node dist/boot.js; fi"
 
 # The server watches this file and exits when it changes; the NFSN daemon then
 # relaunches it on the new release (see backend/src/index.ts).

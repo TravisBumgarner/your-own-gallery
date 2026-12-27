@@ -6,6 +6,7 @@ import cors from 'cors';
 import express from 'express';
 import session from 'express-session';
 import helmet from 'helmet';
+import { r2From, r2Host, viewUrl } from 'shared/r2';
 import { config } from './config.js';
 import { requireAuth } from './middleware/auth.js';
 import { router as authRouter } from './routes/auth.js';
@@ -18,13 +19,14 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = config.PORT;
+const r2 = r2From(config, 'READ');
 
 // Trust reverse proxy (NearlyFreeSpeech runs Node behind a proxy)
 app.set('trust proxy', 1);
 
 // Security headers. Relax the CSP enough to serve the bundled Expo web build:
 // it ships an inline bootstrap <script> and inline styles, loads fonts/images
-// as data: URIs, and media may be redirected to an https CDN/bucket. Drop
+// as data: URIs, and media is redirected to R2. Drop
 // upgrade-insecure-requests so serving over http://localhost isn't broken.
 app.use(
   helmet({
@@ -35,6 +37,8 @@ app.use(
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
         fontSrc: ["'self'", 'data:'],
+        mediaSrc: ["'self'", 'blob:', ...(r2 ? [`https://${r2Host(r2)}`] : [])],
+        connectSrc: ["'self'", ...(r2 ? [`https://${r2Host(r2)}`] : [])],
         upgradeInsecureRequests: null,
       },
     },
@@ -134,13 +138,22 @@ const allowCrossOriginEmbed = (
   next();
 };
 
-// Media — served straight from the file:// storage dir. The frontend always
-// loads `${api}/images/<file>` and `${api}/thumbnails/<file>`.
+// Media. The frontend always loads `${api}/images/<file>` and
+// `${api}/thumbnails/<file>`; with R2 those send it on to a temporary link,
+// otherwise they're served from the file:// storage dir.
 const mediaRoot = config.STORAGE_URL?.startsWith('file://')
   ? config.STORAGE_URL.slice('file://'.length)
   : path.join(__dirname, '../public'); // legacy local layout
 
 for (const dir of ['images', 'thumbnails']) {
+  if (r2) {
+    app.get(`/${dir}/*`, (req, res) => {
+      // Shorter than the link lasts, so a remembered one still works.
+      res.setHeader('Cache-Control', 'private, max-age=3600');
+      res.redirect(viewUrl(r2, `${dir}/${(req.params as Record<string, string>)[0]}`));
+    });
+    continue;
+  }
   app.use(
     `/${dir}`,
     allowCrossOriginEmbed,

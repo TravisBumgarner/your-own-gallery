@@ -56,6 +56,7 @@ export interface PhotoFilters {
   orientation?: string;
   rating?: number;
   label?: string;
+  mediaType?: 'photo' | 'video';
   keyword?: string;
   folder?: string;
   people?: string;
@@ -75,6 +76,7 @@ export interface StatsFilters {
   endDate?: string;
   rating?: number;
   label?: string;
+  mediaType?: 'photo' | 'video';
   keyword?: string;
   folder?: string;
 }

@@ -163,6 +163,28 @@ describe('buildFilterConditions', () => {
     expect(rows.every((r) => r.lens === 'RF 24-70mm f/2.8L')).toBe(true);
   });
 
+  it('filters by photo or video', () => {
+    const count = (mediaType: 'photo' | 'video') =>
+      db
+        .select()
+        .from(photos)
+        .where(buildFilterConditions({ mediaType }))
+        .all().length;
+    const setType = (mimeType: string | null) =>
+      db
+        .update(photos)
+        .set({ mimeType })
+        .where(sql`${photos.uuid} = 'ddd-444'`)
+        .run();
+
+    setType('video/mp4');
+    expect([count('photo'), count('video')]).toEqual([3, 1]);
+    // Rows with no recorded type are photos.
+    setType(null);
+    expect([count('photo'), count('video')]).toEqual([4, 0]);
+    setType('image/jpeg');
+  });
+
   it('filters by ISO range', () => {
     const condition = buildFilterConditions({ minIso: 200, maxIso: 800 });
     expect(condition).toBeDefined();

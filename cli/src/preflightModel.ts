@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { markOllama } from './cleanup.js';
 
 // Runs first when tagging is selected. For a LOCAL model server it does the
-// work: starts Ollama if it's installed but not running, and pulls the model if
-// it's missing. For a remote host it only checks (can't manage another machine).
+// work: installs Ollama if it's missing, starts it, and downloads the model if
+// it isn't here yet. For a remote host it only checks (can't manage another machine).
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const CLI_CACHE = path.join(ROOT, 'offline-processing', '.cli-cache');
 
@@ -14,6 +14,9 @@ const CLI_CACHE = path.join(ROOT, 'offline-processing', '.cli-cache');
 // one-line summary (the "— …" suffix). Plain logs only show while the step runs.
 const SUMMARY_PREFIX = '@@PG_SUMMARY@@';
 const summary = (msg: string) => console.log(`${SUMMARY_PREFIX} ${msg}`);
+
+// Live text beside the running step.
+const status = (msg: string) => console.log(`@@PG_STATUS@@ ${msg}`);
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const isLocal = (host: string) => /localhost|127\.0\.0\.1|0\.0\.0\.0/.test(host);
@@ -44,6 +47,55 @@ async function tags(host: string, key?: string): Promise<string[] | null> {
     return (data.models ?? []).map((m) => m.name);
   } catch {
     return null;
+  }
+}
+
+/** Install Ollama with Homebrew, when that's here. */
+function installOllama(): boolean {
+  if (spawnSync('brew', ['--version'], { stdio: 'ignore' }).status !== 0)
+    return false;
+  status('installing Ollama (first time only)');
+  spawnSync('brew', ['install', 'ollama'], { stdio: 'inherit' });
+  return ollamaInstalled();
+}
+
+/** Download a model through the running Ollama, showing progress. An
+ * interrupted download carries on from where it stopped. Null when it worked. */
+async function pullModel(host: string, model: string): Promise<string | null> {
+  try {
+    const res = await fetch(`${host}/api/pull`, {
+      method: 'POST',
+      body: JSON.stringify({ model }),
+    });
+    if (!res.ok || !res.body) return (await res.text()) || `error ${res.status}`;
+    const decoder = new TextDecoder();
+    let buffered = '';
+    let shown = '';
+    let done = false;
+    for await (const chunk of res.body) {
+      buffered += decoder.decode(chunk, { stream: true });
+      const lines = buffered.split('\n');
+      buffered = lines.pop() ?? '';
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const p = JSON.parse(line) as {
+          status?: string;
+          error?: string;
+          total?: number;
+          completed?: number;
+        };
+        if (p.error) return p.error;
+        if (p.status === 'success') done = true;
+        // The small files that come with a model aren't worth showing.
+        if (!p.total || p.total < 50e6) continue;
+        const text = `downloading ${model} (first time only) · ${Math.floor((100 * (p.completed ?? 0)) / p.total)}% of ${(p.total / 1e9).toFixed(1)} GB`;
+        if (text !== shown) status(text);
+        shown = text;
+      }
+    }
+    return done ? null : 'the download stopped early';
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
   }
 }
 
@@ -82,14 +134,13 @@ async function main() {
     if (!isLocal(host)) {
       die(
         `Model server unreachable at ${host} (remote).`,
-        'Check ./model-server is still running there and the gateway token is right',
-        '(re-enter with ./ingest-and-sync --setup).',
+        'Check ./model-server is still running there and the token is right.',
       );
     }
-    if (!ollamaInstalled()) {
+    if (!ollamaInstalled() && !installOllama()) {
       die(
-        'Ollama is not installed. Install it from https://ollama.com/download,',
-        'then re-run. (It only needs installing once.)',
+        'Couldn’t install Ollama, which does the tagging on this computer.',
+        'Install it from https://ollama.com/download, then try again.',
       );
     }
     console.log(
@@ -119,7 +170,10 @@ async function main() {
   const base = (s: string) => s.split(':')[0];
   const resolveName = (list: string[]): string | null => {
     if (list.includes(model)) return model;
-    if (!model.includes(':') && list.includes(`${model}:latest`)) return model;
+    // A name with a tag means exactly that one: qwen3-vl:8b-instruct isn't
+    // qwen3-vl:8b, which thinks for a minute about every photo.
+    if (model.includes(':')) return null;
+    if (list.includes(`${model}:latest`)) return model;
     const variants = list.filter((n) => base(n) === base(model));
     return variants.length === 1 ? variants[0] : null;
   };
@@ -127,23 +181,17 @@ async function main() {
   let resolved = resolveName(installed);
   if (resolved === null) {
     const variants = installed.filter((n) => base(n) === base(model));
-    if (variants.length > 1) {
+    if (!model.includes(':') && variants.length > 1) {
       die(
         `Multiple "${base(model)}" tags installed: ${variants.join(', ')}.`,
-        'Set MODEL_SERVER_MODEL to the exact one (./ingest-and-sync --setup).',
+        'Enter the exact one.',
       );
     }
     if (!isLocal(host)) {
       die(`Model "${model}" not on ${host} — pull it there: ollama pull ${model}`);
     }
-    console.log(`Pulling ${model} (first time — can be several GB)…`);
-    const r = spawnSync('ollama', ['pull', model], { stdio: 'inherit' });
-    if (r.status !== 0) {
-      die(
-        `Failed to pull "${model}". Check the exact name — run \`ollama list\``,
-        'or browse https://ollama.com/library.',
-      );
-    }
+    const problem = await pullModel(host, model);
+    if (problem) die(`Couldn’t download the model "${model}": ${problem}`);
     resolved = resolveName((await tags(host, key)) ?? []);
     if (!resolved) die(`"${model}" still not available after pull.`);
   }

@@ -24,9 +24,6 @@ async function main() {
   } catch (err) {
     console.error(`\nCan’t write to the online gallery (${url}).`);
     console.error(`  ${err instanceof Error ? err.message : String(err)}`);
-    console.error(
-      '  Check the storage URL / credentials: ./ingest-and-sync --setup',
-    );
     process.exit(1);
   }
 

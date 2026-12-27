@@ -7,8 +7,8 @@ import {
 } from './deployParams.js';
 import { ParamForm } from './ParamForm.js';
 
-/** Edit and save the connection to the site's server. Asked once before the
- * first run, then only from Settings. Values persist field-by-field. */
+/** Edit and save the connection to the site's server. Asked once, before
+ * the first run, and again only if the download can't connect. Values persist field-by-field. */
 export function ServerSettings({
   onDone,
   onBack,
@@ -18,7 +18,7 @@ export function ServerSettings({
 }) {
   return (
     <Box flexDirection="column">
-      <Text bold>Server settings</Text>
+      <Text bold>Your site’s server</Text>
       <Text dimColor>Where your site runs. Enter keeps each saved value.</Text>
       <ParamForm
         fields={DEPLOY_PARAMS}

@@ -38,11 +38,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { apiFetch, imageUrl, thumbnailUrl } from '../lib/api';
 import { downloadPhoto } from '../lib/download';
 import type { Photo } from '../lib/types';
+import { formatDuration, isVideo } from '../lib/video';
 import { FONT_SIZES, SPACING } from '../styles/styleConsts';
 import type { Palette } from '../styles/usePalette';
 import { useTheme } from '../styles/useTheme';
 import { useMountTransition } from './AnimatedDialog';
 import { Tooltip } from './Tooltip';
+import VideoPlayer from './VideoPlayer';
 
 /**
  * One slide takes this long. Navigation commits immediately and the slide
@@ -51,6 +53,12 @@ import { Tooltip } from './Tooltip';
 const SLIDE_MS = 220;
 
 const MAX_ZOOM = 5;
+
+/** Height of the player's controls along the bottom of a video. Swipes starting
+ *  there scrub the video instead of changing the photo. Safari also puts a
+ *  volume slider along the top. */
+const VIDEO_CONTROLS_HEIGHT = 96;
+const VIDEO_TOP_CONTROLS_HEIGHT = 64;
 
 /**
  * Photos want a dark stage in every theme, so the image backdrop stays
@@ -303,7 +311,9 @@ export default function PhotoViewer({
     if (!photo) return;
     const preload = (p: Photo | undefined) => {
       if (!p) return Promise.resolve();
-      const src = imageUrl(p.originalPath);
+      const src = isVideo(p)
+        ? thumbnailUrl(p.thumbnailPath)
+        : imageUrl(p.originalPath);
       if (preloadedRef.current.has(src)) return Promise.resolve();
       preloadedRef.current.add(src);
       return Image.prefetch(src).catch(() => {});
@@ -396,6 +406,8 @@ export default function PhotoViewer({
       ? photo.width / photo.height
       : photo?.aspectRatio;
 
+  const showingVideo = photo != null && isVideo(photo);
+
   const zoomGesture = useMemo(() => {
     // Keeps the photo's edges from being dragged inside the image area.
     const moveTo = (x: number, y: number) => {
@@ -411,6 +423,7 @@ export default function PhotoViewer({
     };
 
     const pinch = Gesture.Pinch()
+      .enabled(!showingVideo)
       .onStart(() => {
         'worklet';
         isPinching.set(true);
@@ -468,6 +481,7 @@ export default function PhotoViewer({
     isPinching,
     lastPinch,
     photoRatio,
+    showingVideo,
     zoom,
     zoomKey,
     zoomX,
@@ -480,6 +494,14 @@ export default function PhotoViewer({
       Gesture.Pan()
         // While zoomed, dragging moves the photo instead of changing it.
         .enabled(!zoomed)
+        .hitSlop(
+          showingVideo
+            ? {
+                top: -VIDEO_TOP_CONTROLS_HEIGHT,
+                bottom: -VIDEO_CONTROLS_HEIGHT,
+              }
+            : {},
+        )
         .maxPointers(1)
         .activeOffsetX([-12, 12])
         .failOffsetY([-20, 20])
@@ -532,6 +554,7 @@ export default function PhotoViewer({
       nextDisabled,
       prevDisabled,
       isAnimating,
+      showingVideo,
       translateX,
       zoomed,
     ],
@@ -617,8 +640,15 @@ export default function PhotoViewer({
                         zoomX={zoomX}
                         zoomY={zoomY}
                       >
+                        {isVideo(p) && slot === 1 ? (
+                          <VideoPlayer photo={p} />
+                        ) : (
                         <Image
-                          source={{ uri: imageUrl(p.originalPath) }}
+                          source={{
+                            uri: isVideo(p)
+                              ? thumbnailUrl(p.thumbnailPath)
+                              : imageUrl(p.originalPath),
+                          }}
                           // The grid thumbnail is already in cache — an
                           // instant, decode-free placeholder. (The old
                           // full-dimension blurhash decode stalled the JS
@@ -633,6 +663,7 @@ export default function PhotoViewer({
                           style={StyleSheet.absoluteFill}
                           recyclingKey={String(p.id)}
                         />
+                        )}
                       </ZoomSlot>
                     ) : (
                       // Keeps the middle slot centred at either end of the list.
@@ -993,6 +1024,7 @@ function MetadataPanel({
     photo.focalLength ? `${photo.focalLength}mm` : null,
   );
   const detailsLine = joinParts(
+    formatDuration(photo.duration),
     photo.width && photo.height ? `${photo.width} × ${photo.height}` : null,
     formatAspectRatio(photo.aspectRatio),
     formatFileSize(photo.fileSize),

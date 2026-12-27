@@ -8,6 +8,7 @@
 // sentinels never leak into a hand-run terminal.
 const STATUS_PREFIX = '@@PG_STATUS@@';
 const SUMMARY_PREFIX = '@@PG_SUMMARY@@';
+const NOTE_PREFIX = '@@PG_NOTE@@';
 const UI = process.env.PG_UI === '1';
 
 /** Live one-liner for the running step; overwrites the previous. Call freely. */
@@ -18,6 +19,11 @@ export function status(text: string): void {
 /** Final one-liner shown beside the step once done. Call once near the end. */
 export function summary(text: string): void {
   console.log(UI ? `${SUMMARY_PREFIX} ${text}` : text);
+}
+
+/** A line the wizard keeps on screen after the run, not just during the step. */
+export function note(text: string): void {
+  console.log(UI ? `${NOTE_PREFIX} ${text}` : text);
 }
 
 /** Compact human duration for ETAs: "45s", "12m", "1h 3m". */
