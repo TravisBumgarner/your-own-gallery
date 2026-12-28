@@ -27,7 +27,7 @@ function listSshKeys(): { label: string; value: string }[] {
 
 /** Actually try to SSH in (key auth only, like publishing will). With `keyFile`
  * set, uses that identity (`ssh -i`) — so a non-default NFSN key is honored.
- * Resolves null on success, or an actionable message — the wizard verifies
+ * Resolves null on success, or an actionable message — the app verifies
  * access itself instead of telling the user to go test by hand. */
 function checkSshHost(
   host: string,

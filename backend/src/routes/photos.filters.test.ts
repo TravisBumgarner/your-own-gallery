@@ -490,9 +490,9 @@ describe('queryFilterCounts', () => {
       portrait: 2,
       square: 1,
     });
-    expect((await counts({ orientation: 'portrait' })).aspectRatios['3:2']).toBe(
-      1,
-    );
+    expect(
+      (await counts({ orientation: 'portrait' })).aspectRatios['3:2'],
+    ).toBe(1);
   });
 
   it('folder counts ignore the chosen folder', async () => {
@@ -569,9 +569,38 @@ describe('names holding LIKE wildcards', () => {
       expect(matching({ folder: '_from_others' })).toEqual(['under']);
       expect(matching({ keyword: '_from_others' })).toEqual(['under']);
       expect(matching({ keyword: '50% "off"' })).toEqual(['under']);
+      expect(matching({ search: '_FROM_' })).toEqual(['under']);
     } finally {
       db.delete(photos).where(eq(photos.uuid, 'under')).run();
       db.delete(photos).where(eq(photos.uuid, 'plain')).run();
+    }
+  });
+
+  it('file names match as typed, ignoring case', () => {
+    const [beach] = db
+      .select()
+      .from(photos)
+      .where(eq(photos.uuid, 'beach'))
+      .all();
+    const names = ['IMG_1', 'IMG-1', 'IMGA1', '50%', '500', 'a\\b'];
+    for (const name of names) {
+      db.insert(photos)
+        .values({
+          ...beach,
+          id: undefined,
+          uuid: name,
+          filename: `${name}.jpg`,
+        })
+        .run();
+    }
+    try {
+      expect(matching({ filename: 'img_1' })).toEqual(['IMG_1']);
+      expect(matching({ filename: '50%' })).toEqual(['50%']);
+      expect(matching({ filename: 'a\\b' })).toEqual(['a\\b']);
+    } finally {
+      for (const name of names) {
+        db.delete(photos).where(eq(photos.uuid, name)).run();
+      }
     }
   });
 });

@@ -4,7 +4,10 @@ import dotenv from 'dotenv';
 import { z } from 'zod';
 import { expandHome } from './util.js';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const ROOT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../..',
+);
 /** Fixed staging inbox — photos awaiting ingestion live here, then move to the
  * _already_processed archive after ingest. Not a user setting; it's always
  * <repo root>/pending-ingestion. */

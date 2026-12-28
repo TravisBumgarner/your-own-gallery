@@ -150,7 +150,7 @@ export function clearFilters(filters: PhotoFilters): PhotoFilters {
   });
 }
 
-/** The rows of the phone's Filters screen, and the filters each one holds. */
+/** The rows of the Filters screen, and the filters each one holds. */
 const FILTER_ROWS: (keyof PhotoFilters)[][] = [
   ['people'],
   ['dogs'],
@@ -173,9 +173,8 @@ const FILTER_ROWS: (keyof PhotoFilters)[][] = [
 /** How many rows of the Filters screen have something chosen. */
 export function countFilterRows(filters: PhotoFilters): number {
   const set = normalizeFilters(filters);
-  return FILTER_ROWS.filter((row) =>
-    row.some((key) => set[key] !== undefined),
-  ).length;
+  return FILTER_ROWS.filter((row) => row.some((key) => set[key] !== undefined))
+    .length;
 }
 
 /** Empties the Filters screen, keeping the search, folder and sort. */
@@ -191,8 +190,8 @@ export function isOptionDisabled(count: number, selected: boolean): boolean {
 }
 
 /**
- * Filters as a URL query string (no leading "?"), for the address bar and for
- * device storage. The default sort is left out, so no filters gives "".
+ * Filters as a URL query string (no leading "?"), for the address bar.
+ * The default sort is left out, so no filters gives "".
  */
 export function filtersToQuery(filters: PhotoFilters): string {
   const normalized = normalizeFilters(filters);
@@ -215,17 +214,25 @@ const isDay = (value: string) => {
   return day !== null && day.day <= daysInMonth(day.year, day.month);
 };
 
-/** What a link may hold for filters that aren't free text. */
-const LINK_VALUES: Partial<
-  Record<(typeof TEXT_KEYS)[number], (value: string) => boolean>
-> = {
-  startDate: isDay,
-  endDate: isDay,
-  orientation: (value) =>
-    (ORIENTATION_OPTIONS as readonly string[]).includes(value),
-  aspectRatio: (value) =>
-    (ASPECT_RATIO_OPTIONS as readonly string[]).includes(value),
+/** Lists where only certain values make sense. */
+const LIST_OPTIONS: Partial<Record<string, readonly string[]>> = {
+  orientation: ORIENTATION_OPTIONS,
+  aspectRatio: ASPECT_RATIO_OPTIONS,
 };
+
+/** A text filter's value from a link, or '' if there is nothing usable in it. */
+function textFromLink(key: (typeof TEXT_KEYS)[number], value: string): string {
+  if (key === 'startDate' || key === 'endDate')
+    return isDay(value) ? value : '';
+  const options = LIST_OPTIONS[key];
+  if (options) {
+    return joinList(splitList(value).filter((v) => options.includes(v)));
+  }
+  if ((LIST_KEYS as readonly string[]).includes(key)) {
+    return joinList(splitList(value).filter((v) => v.trim()));
+  }
+  return value.trim() ? value : '';
+}
 
 /**
  * Reads filters back from a query string. Anything unrecognized or malformed
@@ -235,11 +242,8 @@ export function filtersFromQuery(query: string): PhotoFilters {
   const params = new URLSearchParams(query);
   const result: PhotoFilters = {};
   for (const key of TEXT_KEYS) {
-    const value = params.get(key);
-    const allowed = LINK_VALUES[key];
-    const kept =
-      value && allowed ? joinList(splitList(value).filter(allowed)) : value;
-    if (kept) result[key] = kept;
+    const value = textFromLink(key, params.get(key) ?? '');
+    if (value) result[key] = value;
   }
   for (const key of NUMBER_KEYS) {
     const raw = params.get(key);

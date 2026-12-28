@@ -40,10 +40,15 @@ describe('r2', () => {
 
   it('signs the method and the file, and escapes odd names', () => {
     const from = new Date('2026-01-01T00:00:00Z');
-    const sig = (url: string) => new URL(url).searchParams.get('X-Amz-Signature');
+    const sig = (url: string) =>
+      new URL(url).searchParams.get('X-Amz-Signature');
     const get = signedUrl(r2, 'GET', 'images/a (1).jpg', { from });
     expect(get).toContain('/photos/images/a%20%281%29.jpg?');
-    expect(sig(get)).not.toBe(sig(signedUrl(r2, 'PUT', 'images/a (1).jpg', { from })));
-    expect(sig(get)).not.toBe(sig(signedUrl(r2, 'GET', 'images/b.jpg', { from })));
+    expect(sig(get)).not.toBe(
+      sig(signedUrl(r2, 'PUT', 'images/a (1).jpg', { from })),
+    );
+    expect(sig(get)).not.toBe(
+      sig(signedUrl(r2, 'GET', 'images/b.jpg', { from })),
+    );
   });
 });

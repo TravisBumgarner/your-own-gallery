@@ -5,10 +5,7 @@ import FilterViews, { type FilterViewsProps } from './FilterViews';
 import type { SheetView } from './sheetData';
 
 interface FilterSidebarProps
-  extends Pick<
-    FilterViewsProps,
-    'filters' | 'onFiltersChange' | 'onFiltersUpdate' | 'forStats'
-  > {
+  extends Pick<FilterViewsProps, 'filters' | 'onFiltersChange' | 'forStats'> {
   /** The screen it opens on. */
   start: 'search' | 'find' | 'folders';
   /** Whether the sidebar is open; it stays mounted while closed. */

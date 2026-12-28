@@ -26,7 +26,9 @@ const schema = z.object({
   MODEL_CACHE_DIR: z.string().min(1),
   // The published gallery (photos, thumbnails and database) on this disk.
   STORAGE_URL: z
-    .string({ required_error: 'Set it to the gallery folder, e.g. file://../data/out' })
+    .string({
+      required_error: 'Set it to the gallery folder, e.g. file://../data/out',
+    })
     .startsWith('file://', 'Must start with file://'),
   // Photos and videos come from Cloudflare R2 when these are set, otherwise from
   // STORAGE_URL (local development). The key only needs to read.
@@ -43,11 +45,11 @@ function loadConfig(): Config {
   if (!result.success) {
     console.error('✖ Invalid backend configuration (backend/.env):');
     for (const issue of result.error.issues) {
-      console.error(`   ${issue.path.join('.') || '(config)'}: ${issue.message}`);
+      console.error(
+        `   ${issue.path.join('.') || '(config)'}: ${issue.message}`,
+      );
     }
-    console.error(
-      '  Fix backend/.env, then restart.',
-    );
+    console.error('  Fix backend/.env, then restart.');
     process.exit(1);
   }
   return result.data;

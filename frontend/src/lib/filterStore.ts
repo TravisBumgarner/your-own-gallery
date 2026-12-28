@@ -10,8 +10,9 @@ import type { PhotoFilters } from './types';
 
 /**
  * The gallery's current filters and sort: one value, shared by every screen
- * and panel, and kept in the address bar so it survives a reload. Change it only through setFilters/updateFilters, using
- * the rule functions in lib/filters.ts to build the next value.
+ * and panel, and kept in the address bar so it survives a reload. Change it
+ * only through setFilters/updateFilters, using the rule functions in
+ * lib/filters.ts to build the next value.
  */
 
 let current: PhotoFilters = normalizeFilters(initialFilters ?? DEFAULT_FILTERS);
@@ -35,27 +36,19 @@ export function getFilters(): PhotoFilters {
   return current;
 }
 
-interface SetOptions {
-  /**
-   * `push` (default) lets Back return to the previous filters; `replace` is
-   * for changes that arrive in a stream, like dragging a slider.
-   */
-  history?: 'push' | 'replace';
-}
-
-export function setFilters(next: PhotoFilters, options: SetOptions = {}): void {
+/** Back returns to the filters from before the change. */
+export function setFilters(next: PhotoFilters): void {
   const normalized = normalizeFilters(next);
   if (sameFilters(normalized, current)) return;
   current = normalized;
-  saveFilters(current, options.history ?? 'push');
+  saveFilters(current, 'push');
   emit();
 }
 
 export function updateFilters(
   change: (filters: PhotoFilters) => PhotoFilters,
-  options?: SetOptions,
 ): void {
-  setFilters(change(current), options);
+  setFilters(change(current));
 }
 
 /**

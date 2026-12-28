@@ -44,8 +44,7 @@ export function IconButton({
   style,
 }: IconButtonProps) {
   const { colors } = useTheme();
-  const tint =
-    color ?? (disabled ? colors.textSecondary : colors.textPrimary);
+  const tint = color ?? (disabled ? colors.textSecondary : colors.textPrimary);
 
   const button = (
     <Pressable

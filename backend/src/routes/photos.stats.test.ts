@@ -4,8 +4,8 @@ import Database from 'better-sqlite3';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { photos } from 'shared/db/schema';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   buildFilterConditions,
   type FilterInput,
@@ -160,11 +160,8 @@ describe('buildFilterConditions', () => {
 
   it('filters by photo or video', () => {
     const count = (mediaType: 'photo' | 'video') =>
-      db
-        .select()
-        .from(photos)
-        .where(buildFilterConditions({ mediaType }))
-        .all().length;
+      db.select().from(photos).where(buildFilterConditions({ mediaType })).all()
+        .length;
     const setType = (mimeType: string | null) =>
       db
         .update(photos)

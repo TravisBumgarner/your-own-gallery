@@ -148,7 +148,9 @@ for (const dir of ['images', 'thumbnails']) {
     app.get(`/${dir}/*`, (req, res) => {
       // Shorter than the link lasts, so a remembered one still works.
       res.setHeader('Cache-Control', 'private, max-age=3600');
-      res.redirect(viewUrl(r2, `${dir}/${(req.params as Record<string, string>)[0]}`));
+      res.redirect(
+        viewUrl(r2, `${dir}/${(req.params as Record<string, string>)[0]}`),
+      );
     });
     continue;
   }
@@ -167,12 +169,16 @@ app.use('/api', dogsRouter);
 // Deploys and photo publishes touch this file once everything is in place. Exit
 // so the NFSN daemon relaunches us on the new release (we can't be signalled over
 // SSH — daemons run outside the SSH environment).
-watchFile(path.join(__dirname, '../restart.txt'), { interval: 5000 }, (now, before) => {
-  // Also called once at startup if the file doesn't exist yet.
-  if (now.mtimeMs === before.mtimeMs) return;
-  console.log('restart.txt changed — exiting to pick up the new release');
-  process.exit(0);
-});
+watchFile(
+  path.join(__dirname, '../restart.txt'),
+  { interval: 5000 },
+  (now, before) => {
+    // Also called once at startup if the file doesn't exist yet.
+    if (now.mtimeMs === before.mtimeMs) return;
+    console.log('restart.txt changed — exiting to pick up the new release');
+    process.exit(0);
+  },
+);
 
 // Start server
 app.listen(PORT, () => {

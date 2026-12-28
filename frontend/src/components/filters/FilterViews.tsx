@@ -17,7 +17,6 @@ export interface FilterViewsProps {
   onViewChange: (view: SheetView) => void;
   filters: PhotoFilters;
   onFiltersChange: SheetData['apply'];
-  onFiltersUpdate: SheetData['update'];
   counts: FilterCounts | null;
   countsStale: boolean;
   /** Called after a search is chosen. */
@@ -38,7 +37,6 @@ export default function FilterViews({
   onViewChange,
   filters,
   onFiltersChange,
-  onFiltersUpdate,
   counts,
   countsStale,
   onSearchDone,
@@ -55,10 +53,9 @@ export default function FilterViews({
             countsStale,
             catalog,
             apply: onFiltersChange,
-            update: onFiltersUpdate,
           }
         : null,
-    [filters, counts, countsStale, catalog, onFiltersChange, onFiltersUpdate],
+    [filters, counts, countsStale, catalog, onFiltersChange],
   );
 
   // The top row starts open: it is the commonest way in.

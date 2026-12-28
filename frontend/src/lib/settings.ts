@@ -1,4 +1,3 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 
 const STORAGE_KEY = 'photoGallery.settings.v1';
@@ -35,12 +34,18 @@ function parseStored(raw: string | null): Settings {
   }
 }
 
-// `cached` is the synchronously-readable snapshot. It starts as defaults and is
-// replaced once hydrateSettings() resolves the AsyncStorage read — AsyncStorage
-// is async but useSyncExternalStore needs a sync getSnapshot, so we hydrate once
-// at startup and keep this updated on every commit.
-let cached: Settings = DEFAULT_SETTINGS;
-let hydrated = false;
+function load(): Settings {
+  // The pages are also built ahead of time, where there is no browser.
+  if (typeof window === 'undefined') return DEFAULT_SETTINGS;
+  try {
+    return parseStored(window.localStorage.getItem(STORAGE_KEY));
+  } catch {
+    // Storage can be blocked by the browser's privacy settings.
+    return DEFAULT_SETTINGS;
+  }
+}
+
+let cached: Settings = load();
 const listeners = new Set<() => void>();
 
 function getSnapshot(): Settings {
@@ -52,19 +57,6 @@ function subscribe(cb: () => void) {
   return () => {
     listeners.delete(cb);
   };
-}
-
-/** Load persisted settings from storage into the sync cache. Fired once at
- *  module load; safe to await elsewhere if a caller needs them ready. */
-export async function hydrateSettings(): Promise<void> {
-  if (hydrated) return;
-  try {
-    cached = parseStored(await AsyncStorage.getItem(STORAGE_KEY));
-  } catch {
-    cached = DEFAULT_SETTINGS;
-  }
-  hydrated = true;
-  for (const l of listeners) l();
 }
 
 /**
@@ -81,15 +73,13 @@ export function useSetting<T>(selector: (s: Settings) => T): T {
 
 function commit(next: Settings) {
   cached = next;
-  // Fire-and-forget: the in-memory snapshot is already updated, so the UI
-  // reflects the change immediately; persistence catches up asynchronously.
-  AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Not saved, but it still applies until the page is closed.
+  }
   for (const l of listeners) l();
 }
-
-// Kick off hydration at import. Components re-render via the subscription when
-// it resolves; nothing blocks on it.
-void hydrateSettings();
 
 export function setColumnCount(count: number | null) {
   const prev = getSnapshot();

@@ -9,17 +9,19 @@ import type { FilterCounts, PhotoFilters } from './types';
  * from /api/photos/counts. Refetches when the filters change and drops any
  * reply that arrives after a newer request. While a refetch is in flight the
  * previous counts stay, so numbers update in place instead of blanking, and
- * `stale` is true.
+ * `stale` is true. If a request fails there are no counts, and `failed` is true
+ * until one succeeds.
  *
  * `enabled` lets a closed panel skip the request entirely.
  */
 export function useFilterCounts(
   filters: PhotoFilters,
   enabled: boolean,
-): { counts: FilterCounts | null; stale: boolean } {
+): { counts: FilterCounts | null; stale: boolean; failed: boolean } {
   const [reply, setReply] = useState<{
     query: string;
-    counts: FilterCounts;
+    /** Null when the request failed. */
+    counts: FilterCounts | null;
   } | null>(null);
   // Sort and AI search only reorder results, so they don't affect counts.
   const query = filtersToQuery({
@@ -42,13 +44,16 @@ export function useFilterCounts(
       .then((data: FilterCounts) => {
         setReply({ query, counts: data });
       })
-      // The options still work without counts, so a failure shows nothing.
-      .catch(() => {});
+      // The options still work without counts; old ones would be wrong.
+      .catch(() => {
+        if (!controller.signal.aborted) setReply({ query, counts: null });
+      });
     return () => controller.abort();
   }, [query, enabled]);
 
   return {
     counts: reply?.counts ?? null,
     stale: reply !== null && reply.query !== query,
+    failed: reply !== null && reply.counts === null,
   };
 }

@@ -13,7 +13,7 @@ process.env.PG_UI = '1';
 const args = process.argv.slice(2);
 
 if (args.includes('--help') || args.includes('-h')) {
-  console.log(`ingest-and-sync — Your Own Gallery orchestrator
+  console.log(`ingest-and-sync — import, process and publish photos
 
 Usage:
   ./ingest-and-sync            Import, process and publish photos

@@ -1,4 +1,4 @@
-// Structured progress for the orchestrator UI. The cli's Runner (cli/src/
+// Structured progress for ./ingest-and-sync. The cli's Runner (cli/src/
 // Runner.tsx) parses these sentinel lines to show a live status next to the
 // running step and a one-line summary once it finishes. Keep the prefixes in
 // sync with Runner.tsx.
@@ -21,7 +21,7 @@ export function summary(text: string): void {
   console.log(UI ? `${SUMMARY_PREFIX} ${text}` : text);
 }
 
-/** A line the wizard keeps on screen after the run, not just during the step. */
+/** A line that stays on screen after the run, not just during the step. */
 export function note(text: string): void {
   console.log(UI ? `${NOTE_PREFIX} ${text}` : text);
 }

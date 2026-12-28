@@ -10,7 +10,7 @@ import path from 'node:path';
 import { expandHome, STAGING_DIR, VIEWING_RE } from './configFiles.js';
 
 // Move Lightroom preset exports OUT of an import-from folder (argv[2]) and INTO
-// the staging inbox (STAGING_DIR), preserving nested structure. The wizard
+// the staging inbox (STAGING_DIR), preserving nested structure. The app
 // collects the import folder, so this runs non-interactively. Lightroom = export
 // with the "To Mobile Photo Gallery" preset, then point the import folder here.
 // Only files carrying the preset's `_exported_for_viewing_locally.*` suffix are

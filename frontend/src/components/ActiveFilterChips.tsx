@@ -29,9 +29,7 @@ function removeFromList(
   current: string | undefined,
   value: string,
 ): string | undefined {
-  return (
-    joinList(splitList(current).filter((v) => v !== value)) || undefined
-  );
+  return joinList(splitList(current).filter((v) => v !== value)) || undefined;
 }
 
 function shortenFolder(folder: string): string {

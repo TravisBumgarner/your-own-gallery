@@ -19,7 +19,7 @@ interface SheetTextFieldProps {
 }
 
 /**
- * The phone panels' text box. Focused automatically only where typing is
+ * The filter screens' text box. Focused automatically only where typing is
  * the whole point of the screen (search). Its text stays at 16px
  * while the rest of the phone UI is smaller: below that, iOS zooms the page
  * when the box is focused.

@@ -6,35 +6,31 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useFilterCounts } from '../../lib/counts';
-import { clearFilterRows, countFilterRows } from '../../lib/filters';
+import { countFilterRows } from '../../lib/filters';
 import { useKeyboardInset } from '../../lib/keyboard';
 import type { PhotoFilters } from '../../lib/types';
 import { TOUCH } from '../../styles/styleConsts';
 import { useTheme } from '../../styles/useTheme';
 import { formatPhotoCount } from '../../utils/format';
-import { Button, IconButton } from '../ui';
 import FilterViews from '../filters/FilterViews';
 import type { SheetView } from '../filters/sheetData';
+import { Button, IconButton } from '../ui';
 
 interface FilterSheetProps {
   view: SheetView;
   onViewChange: (view: SheetView) => void;
   onClose: () => void;
+  /** Clears the filters shown here, keeping the search and folder. */
+  onClear: () => void;
   filters: PhotoFilters;
-  onFiltersChange: (
-    next: PhotoFilters,
-    options?: { history?: 'push' | 'replace' },
-  ) => void;
-  onFiltersUpdate: (
-    change: (current: PhotoFilters) => PhotoFilters,
-    options?: { history?: 'push' | 'replace' },
-  ) => void;
+  onFiltersChange: (next: PhotoFilters) => void;
   /**
    * 0 (closed) to 1 (open), from the screen's mount transition: the panel
    * rises and fades in as it opens and reverses as it closes.
    */
   progress: SharedValue<number>;
-  /** The grid's own count, shown until the sheet's counts arrive. */
+  /** The grid's own count, shown until the sheet's counts arrive
+   * (but not if they fail). */
   fallbackTotal: number | null;
   /** Show only the filters the stats page has. */
   forStats?: boolean;
@@ -50,9 +46,9 @@ export default function FilterSheet({
   view,
   onViewChange,
   onClose,
+  onClear,
   filters,
   onFiltersChange,
-  onFiltersUpdate,
   progress,
   fallbackTotal,
   forStats = false,
@@ -61,11 +57,11 @@ export default function FilterSheet({
   const { colors } = theme;
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardInset();
-  const { counts, stale: countsStale } = useFilterCounts(filters, true);
+  const { counts, stale: countsStale, failed } = useFilterCounts(filters, true);
 
   const panelName =
     view === 'search' ? 'Search' : view === 'folders' ? 'Folders' : 'Filters';
-  const total = counts?.total ?? fallbackTotal;
+  const total = counts?.total ?? (failed ? null : fallbackTotal);
 
   const motionStyle = useAnimatedStyle(() => ({
     opacity: progress.value,
@@ -92,7 +88,6 @@ export default function FilterSheet({
         onViewChange={onViewChange}
         filters={filters}
         onFiltersChange={onFiltersChange}
-        onFiltersUpdate={onFiltersUpdate}
         counts={counts}
         countsStale={countsStale}
         onSearchDone={onClose}
@@ -125,7 +120,7 @@ export default function FilterSheet({
             label="Clear filters"
             variant="text"
             size="touch"
-            onPress={() => onFiltersChange(clearFilterRows(filters))}
+            onPress={onClear}
           />
         ) : null}
         <IconButton

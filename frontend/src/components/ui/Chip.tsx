@@ -58,9 +58,7 @@ export function Chip({
     ...theme.surfaces.chip,
     ...(active && { backgroundColor: colors.primary }),
     ...(disabled && !active && { backgroundColor: colors.surface }),
-    ...(theme.hairline > 0 && {
-      borderColor: active ? colors.primary : colors.divider,
-    }),
+    borderColor: active ? colors.primary : colors.divider,
   };
 
   const body = (

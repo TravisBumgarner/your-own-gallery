@@ -4,7 +4,6 @@
   "version": "1.6.0",
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",
-    "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "^56.0.12",
     "expo-constants": "~56.0.15",
     "expo-image": "~56.0.9",

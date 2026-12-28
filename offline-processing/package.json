@@ -20,7 +20,6 @@
     "restore": "tsx src/restore.ts",
     "reapply-labels": "tsx src/reapply-labels.ts",
     "publish": "tsx src/publish.ts",
-    "media": "tsx src/media.ts",
     "upload-media": "tsx src/media.ts push"
   },
   "dependencies": {
@@ -39,6 +38,7 @@
     "@types/node": "^24.0.0",
     "better-sqlite3": "^12.11.1",
     "tsx": "^4.7.0",
-    "typescript": "^5.3.3"
+    "typescript": "^5.3.3",
+    "vitest": "^4.0.18"
   }
 }

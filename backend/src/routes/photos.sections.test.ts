@@ -4,9 +4,9 @@ import Database from 'better-sqlite3';
 import { asc, desc, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { photos } from 'shared/db/schema';
-import { buildFilterConditions, querySections } from './photos.js';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildFilterConditions, querySections, sortColumn } from './photos.js';
 
 // In-memory SQLite for testing
 let sqlite: InstanceType<typeof Database>;
@@ -173,6 +173,42 @@ describe('querySections', () => {
       { key: 'P', count: 1 },
       { key: 'S', count: 2 },
     ]);
+  });
+
+  it('lists filename groups in the order the photos come in', async () => {
+    const [example] = db.select().from(photos).limit(1).all();
+    for (const filename of ['_DSC1.jpg', '1.jpg', '~a.jpg']) {
+      const { id: _id, ...rest } = example;
+      db.insert(photos)
+        .values({ ...rest, uuid: filename, filename })
+        .run();
+    }
+    try {
+      for (const [sortOrder, orderFn] of [
+        ['asc', asc],
+        ['desc', desc],
+      ] as const) {
+        const letters = db
+          .select({ filename: photos.filename })
+          .from(photos)
+          .orderBy(orderFn(sortColumn('filename')), asc(photos.id))
+          .all()
+          .map((row) => row.filename[0].toUpperCase());
+        const sections = await querySections(
+          db as unknown as QueryDb,
+          'filename',
+          sortOrder,
+          undefined,
+        );
+        expect(sections.map((s) => s.key)).toEqual([...new Set(letters)]);
+      }
+    } finally {
+      sqlite
+        .prepare(
+          "DELETE FROM photos WHERE uuid IN ('_DSC1.jpg', '1.jpg', '~a.jpg')",
+        )
+        .run();
+    }
   });
 
   it('respects filter conditions', async () => {

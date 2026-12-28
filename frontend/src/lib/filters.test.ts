@@ -204,6 +204,21 @@ describe('saving filters in a link', () => {
     expect(filtersToQuery(DEFAULT_FILTERS)).toBe('');
   });
 
+  it('ignores two dates in one field', () => {
+    expect(
+      filtersFromQuery('startDate=2024-01-01,2024-02-02&endDate=2024-03-01'),
+    ).toEqual({ ...DEFAULT_FILTERS, endDate: '2024-03-01' });
+  });
+
+  it('ignores empty lists and blank searches', () => {
+    const filters = filtersFromQuery(
+      'people=,,,&camera=%20,&search=%20&filename=%20%20&folder=',
+    );
+    expect(filters).toEqual(DEFAULT_FILTERS);
+    expect(countFilterRows(filters)).toBe(0);
+    expect(filtersFromQuery('people=,Alice,').people).toBe('Alice');
+  });
+
   it('round-trips every kind of filter', () => {
     const filters = normalizeFilters({
       sortBy: 'camera',

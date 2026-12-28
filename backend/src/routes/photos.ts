@@ -1,6 +1,5 @@
 import {
   type AnyColumn,
-  type SQL,
   and,
   asc,
   desc,
@@ -10,11 +9,11 @@ import {
   gte,
   inArray,
   isNotNull,
-  like,
   lt,
   lte,
   not,
   or,
+  type SQL,
   sql,
 } from 'drizzle-orm';
 import { Router } from 'express';
@@ -90,12 +89,17 @@ function orientationCondition(orientation: string): SQL | undefined {
 
 const noCamera = sql`(${photos.camera} IS NULL OR ${photos.camera} = '')`;
 
-/**
- * Finds text in the keywords column, which holds a JSON list. The text is
- * matched as written: `_` and `%` are wildcards to LIKE unless escaped.
- */
+/** Text as LIKE should read it: `_` and `%` are wildcards unless escaped. */
+const escapeLike = (text: string) => text.replace(/[\\%_]/g, '\\$&');
+
+/** Finds text anywhere in a column, matched as written, ignoring case. */
+function contains(column: AnyColumn, text: string): SQL {
+  return sql`${column} LIKE ${`%${escapeLike(text)}%`} ESCAPE '\\'`;
+}
+
+/** Finds text in the keywords column, which holds a JSON list. */
 function keywordsContain(before: '' | '%', text: string): SQL {
-  const pattern = `${before}${text.replace(/[\\%_]/g, '\\$&')}%`;
+  const pattern = `${before}${escapeLike(text)}%`;
   return sql`${photos.keywords} LIKE ${pattern} ESCAPE '\\'`;
 }
 
@@ -127,15 +131,15 @@ export function buildFilterConditions(filters: {
   if (filters.search) {
     conditions.push(
       or(
-        like(photos.filename, `%${filters.search}%`),
-        like(photos.keywords, `%${filters.search}%`),
-        like(photos.camera, `%${filters.search}%`),
+        contains(photos.filename, filters.search),
+        contains(photos.keywords, filters.search),
+        contains(photos.camera, filters.search),
       ),
     );
   }
 
   if (filters.filename) {
-    conditions.push(like(photos.filename, `%${filters.filename}%`));
+    conditions.push(contains(photos.filename, filters.filename));
   }
 
   if (filters.camera) {
@@ -284,7 +288,7 @@ export function buildFilterConditions(filters: {
  * under binary collation 'B1.jpg' < 'a2.jpg' < 'b3.jpg' would interleave the
  * A and B sections.
  */
-function sortColumn(sortBy: string): AnyColumn | SQL {
+export function sortColumn(sortBy: string): AnyColumn | SQL {
   const columns: Record<string, AnyColumn | SQL> = {
     dateCaptured: photos.dateCaptured,
     filename: sql`${photos.filename} COLLATE NOCASE`,
@@ -384,7 +388,6 @@ router.get('/photos', async (req, res) => {
               page: pageNum,
               limit: limitNum,
               total: 0,
-              totalPages: 0,
               hasMore: false,
             },
           });
@@ -407,7 +410,6 @@ router.get('/photos', async (req, res) => {
             offset,
             limit: limitNum,
             total: 0,
-            totalPages: 0,
             hasMore: false,
           },
         });
@@ -442,7 +444,6 @@ router.get('/photos', async (req, res) => {
           page: pageNum,
           limit: limitNum,
           total,
-          totalPages: Math.ceil(total / limitNum),
           hasMore: offset + paginated.length < total,
         },
       });
@@ -480,7 +481,6 @@ router.get('/photos', async (req, res) => {
         page: pageNum,
         limit: limitNum,
         total,
-        totalPages: Math.ceil(total / limitNum),
         hasMore: offset + allPhotos.length < total,
       },
     });
@@ -514,6 +514,10 @@ export async function querySections(
   // Ordering by the group key matches photo order because every key is a
   // monotonic function of its sort column, and SQLite places NULL keys
   // exactly where it places NULL sort values (first asc, last desc).
+  // File names are the exception: NOCASE compares letters as lowercase, which
+  // puts "_" before them, while the uppercase key would put it after.
+  const orderExpr =
+    sortBy === 'filename' ? sql`lower(${groupExpr})` : groupExpr;
   const orderFn = sortOrder === 'asc' ? asc : desc;
   return dbConn
     .select({
@@ -523,7 +527,7 @@ export async function querySections(
     .from(photos)
     .where(whereClause)
     .groupBy(groupExpr)
-    .orderBy(orderFn(groupExpr));
+    .orderBy(orderFn(orderExpr));
 }
 
 router.get('/photos/sections', async (req, res) => {
@@ -687,12 +691,7 @@ export async function queryFilterCounts(
   const days = await dbConn
     .select({ value: day, n: sql<number>`count(*)` })
     .from(photos)
-    .where(
-      and(
-        isNotNull(photos.dateCaptured),
-        without('startDate', 'endDate'),
-      ),
-    )
+    .where(and(isNotNull(photos.dateCaptured), without('startDate', 'endDate')))
     .groupBy(day);
 
   const iso = await dbConn

@@ -1,13 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { usePathname, useRouter } from 'expo-router';
 import { useState } from 'react';
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -17,10 +11,11 @@ import {
   useBottomBarItems,
   useBottomBarOptions,
 } from '../lib/bottomBar';
-import { FONT_SIZES, SPACING, TOUCH } from '../styles/styleConsts';
-import type { Palette } from '../styles/usePalette';
+import { useEscape } from '../lib/useEscape';
+import { useMountTransition } from '../lib/useMountTransition';
+import { SPACING, TOUCH } from '../styles/styleConsts';
+import type { ThemeColors } from '../styles/theme';
 import { useTheme } from '../styles/useTheme';
-import { useMountTransition } from './AnimatedDialog';
 import { MOBILE_BREAKPOINT } from './SlidePanel';
 import { AppText, IconButton, Row } from './ui';
 
@@ -31,7 +26,7 @@ import { AppText, IconButton, Row } from './ui';
 export const BOTTOM_BAR_CLEARANCE = 64;
 
 /** Widest the bar grows on large screens; it stretches to fit below that. */
-const MAX_WIDTH = 350;
+export const BOTTOM_BAR_MAX_WIDTH = 420;
 
 interface MenuNavItem {
   icon: React.ComponentProps<typeof MaterialIcons>['name'];
@@ -55,10 +50,11 @@ export default function BottomBar() {
   const items = useBottomBarItems();
   const options = useBottomBarOptions();
   const { width } = useWindowDimensions();
-  // Phones get a full-width docked bar with thumb-sized buttons; wider
-  // screens keep the small floating one.
+  // The same bar at every size: docked across the bottom on phones, floating
+  // on wider screens.
   const isMobile = width < MOBILE_BREAKPOINT;
   const [menuOpen, setMenuOpen] = useState(false);
+  useEscape(menuOpen, () => setMenuOpen(false));
   const menu = useMountTransition(
     menuOpen,
     theme.motion.base,
@@ -115,14 +111,9 @@ export default function BottomBar() {
           ]}
         >
           {/* Left: screen-specific actions. */}
-          <View style={[styles.leftGroup, isMobile && styles.leftGroupDocked]}>
+          <View style={styles.leftGroup}>
             {items.map((item) => (
-              <BarButton
-                key={item.key}
-                item={item}
-                palette={palette}
-                touch={isMobile}
-              />
+              <BarButton key={item.key} item={item} palette={palette} />
             ))}
           </View>
 
@@ -164,7 +155,6 @@ export default function BottomBar() {
                 onPress: () => setMenuOpen((v) => !v),
               }}
               palette={palette}
-              touch={isMobile}
             />
           </View>
         </View>
@@ -176,14 +166,11 @@ export default function BottomBar() {
 function BarButton({
   item,
   palette,
-  touch,
 }: {
   item: BottomBarItem;
-  palette: Palette;
-  /** Phone sizing. */
-  touch: boolean;
+  palette: ThemeColors;
 }) {
-  if (touch && item.variant === 'wide') {
+  if (item.variant === 'wide') {
     // The box holds two separate buttons side by side (open, and clear):
     // a button can't sit inside another button.
     return (
@@ -226,52 +213,31 @@ function BarButton({
       </View>
     );
   }
-  if (touch) {
-    return (
-      <Pressable
-        onPress={item.onPress}
-        accessibilityRole="button"
-        accessibilityLabel={
-          item.badge ? `${item.label}, ${item.badge} on` : item.label
-        }
-        accessibilityState={{ selected: !!item.active }}
-        style={({ pressed }) => [
-          styles.touchButton,
-          { opacity: pressed ? 0.6 : 1 },
-        ]}
-      >
-        <MaterialIcons
-          name={item.icon}
-          size={18}
-          color={item.active ? palette.primary : palette.textPrimary}
-        />
-        <AppText variant="meta" numberOfLines={1}>
-          {item.label}
-        </AppText>
-        {item.badge ? (
-          <View style={[styles.badge, { backgroundColor: palette.primary }]}>
-            <AppText variant="caption" weight="bold" tone="contrast" tabular>
-              {item.badge}
-            </AppText>
-          </View>
-        ) : null}
-      </Pressable>
-    );
-  }
   return (
     <Pressable
       onPress={item.onPress}
-      accessibilityLabel={item.label}
+      accessibilityRole="button"
+      accessibilityLabel={
+        item.badge ? `${item.label}, ${item.badge} on` : item.label
+      }
+      accessibilityState={{ selected: !!item.active }}
       style={({ pressed }) => [styles.button, { opacity: pressed ? 0.6 : 1 }]}
     >
       <MaterialIcons
         name={item.icon}
-        size={20}
+        size={18}
         color={item.active ? palette.primary : palette.textPrimary}
       />
-      <Text style={[styles.caption, { color: palette.textSecondary }]}>
+      <AppText variant="meta" numberOfLines={1}>
         {item.label}
-      </Text>
+      </AppText>
+      {item.badge ? (
+        <View style={[styles.badge, { backgroundColor: palette.primary }]}>
+          <AppText variant="caption" weight="bold" tone="contrast" tabular>
+            {item.badge}
+          </AppText>
+        </View>
+      ) : null}
     </Pressable>
   );
 }
@@ -289,18 +255,20 @@ const styles = StyleSheet.create({
   },
   bar: {
     width: '100%',
-    maxWidth: MAX_WIDTH,
+    maxWidth: BOTTOM_BAR_MAX_WIDTH,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: SPACING.SMALL,
-    paddingVertical: SPACING.SMALL,
+    gap: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 7,
     elevation: 10,
   },
   leftGroup: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    flexShrink: 1,
+    gap: 6,
   },
   // Phone: the bar spans the screen and sits flush with its bottom edge.
   wrapDocked: {
@@ -308,17 +276,11 @@ const styles = StyleSheet.create({
   },
   barDocked: {
     maxWidth: '100%',
-    gap: 6,
-    paddingHorizontal: 9,
     paddingTop: 8,
     borderLeftWidth: 0,
     borderRightWidth: 0,
     borderBottomWidth: 0,
     borderRadius: 0,
-  },
-  leftGroupDocked: {
-    flex: 1,
-    gap: 6,
   },
   wideButton: {
     flex: 1,
@@ -353,23 +315,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 7,
   },
-  touchButton: {
+  button: {
     minWidth: 45,
     height: TOUCH.BUTTON,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
     paddingHorizontal: SPACING.TINY,
-  },
-  button: {
-    minWidth: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-    paddingHorizontal: SPACING.TINY,
-  },
-  caption: {
-    fontSize: FONT_SIZES.TINY,
   },
   popover: {
     position: 'absolute',

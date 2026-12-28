@@ -10,7 +10,7 @@ import { apiFetch } from './api';
  * again only once it is a few minutes old.
  */
 
-export interface LabelCount {
+interface LabelCount {
   label: string;
   /** Photos this person or dog is in. */
   count: number;
@@ -116,7 +116,7 @@ export function clearCatalog(): void {
   inflight = null;
 }
 
-export interface CatalogState {
+interface CatalogState {
   catalog: Catalog | null;
   status: 'loading' | 'ready' | 'failed';
   /** Try loading again after a failure. */

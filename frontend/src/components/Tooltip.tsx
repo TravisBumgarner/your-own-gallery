@@ -1,6 +1,6 @@
 import {
-  createElement,
   type CSSProperties,
+  createElement,
   type ReactNode,
   useCallback,
   useEffect,
@@ -117,7 +117,6 @@ function TooltipPopup({ title, coords }: { title: string; coords: Coords }) {
     // tip stands out against any theme, light or dark, without extra chrome.
     background: theme.colors.textPrimary,
     color: theme.colors.background,
-    borderRadius: Math.min(theme.radius.control, 8),
     boxShadow: '0px 2px 8px rgba(0, 0, 0, 0.3)',
     fontSize: 11,
     lineHeight: '14px',

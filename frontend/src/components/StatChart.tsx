@@ -121,8 +121,7 @@ function MarkCard({
       onPress: () =>
         setSelected((prev) => (prev === mark.key ? null : mark.key)),
       onHoverIn: () => setHovered(mark.key),
-      onHoverOut: () =>
-        setHovered((prev) => (prev === mark.key ? null : prev)),
+      onHoverOut: () => setHovered((prev) => (prev === mark.key ? null : prev)),
       accessibilityRole: 'button',
       accessibilityLabel: `${mark.title}, ${formatPhotoCount(mark.count)}`,
       accessibilityState: { selected: mark.key === selected },
@@ -213,7 +212,6 @@ export function ColumnChart(props: ChartProps) {
   const [width, setWidth] = useState(0);
   const { marks } = props;
   const top = niceMax(Math.max(...marks.map((mark) => mark.count), 0));
-  const radius = Math.min(theme.radius.control, 4);
 
   // Skip labels rather than let them run together.
   const longest = Math.max(...marks.map((mark) => mark.label.length), 1);
@@ -271,8 +269,6 @@ export function ColumnChart(props: ChartProps) {
                           mark.count > 0
                             ? Math.max(2, (mark.count / top) * PLOT_HEIGHT)
                             : 0,
-                        borderTopLeftRadius: radius,
-                        borderTopRightRadius: radius,
                         backgroundColor: colors.primary,
                         opacity: shown && shown !== mark.key ? 0.35 : 1,
                       }}
@@ -304,7 +300,6 @@ export function BarList(props: ChartProps) {
   const [expanded, setExpanded] = useState(false);
   const { marks } = props;
   const max = Math.max(...marks.map((mark) => mark.count), 1);
-  const radius = Math.min(theme.radius.control, 4);
   const rows = expanded ? marks : marks.slice(0, BAR_ROWS);
 
   return (
@@ -326,8 +321,6 @@ export function BarList(props: ChartProps) {
                   width: `${(mark.count / max) * 100}%`,
                   minWidth: 2,
                   height: 8,
-                  borderTopRightRadius: radius,
-                  borderBottomRightRadius: radius,
                   backgroundColor: colors.primary,
                   opacity: shown && shown !== mark.key ? 0.35 : 1,
                 }}

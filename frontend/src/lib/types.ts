@@ -1,4 +1,3 @@
-export { UNKNOWN_CAMERA } from 'shared/types';
 export type {
   ApiPhoto as Photo,
   FilterCounts,
@@ -8,3 +7,4 @@ export type {
   StatsFilters,
   StatsResponse,
 } from 'shared/types';
+export { UNKNOWN_CAMERA } from 'shared/types';

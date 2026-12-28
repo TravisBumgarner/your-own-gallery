@@ -31,19 +31,15 @@ export { expandHome };
  * against entries of the deepest existing parent. Directories
  * only. A single match gets a trailing slash; multiple matches fill the common
  * prefix; no match leaves the input unchanged. */
-export function completePath(
-  input: string,
-  opts?: { includeFiles?: boolean },
-): string {
+export function completePath(input: string): string {
   const expanded = expandHome(input);
   const slash = expanded.lastIndexOf('/');
   const dir = slash >= 0 ? expanded.slice(0, slash + 1) : './';
   const partial = (slash >= 0 ? expanded.slice(slash + 1) : expanded).toLowerCase();
-  let entries: { name: string; isDir: boolean }[];
+  let entries: { name: string }[];
   try {
     entries = readdirSync(dir, { withFileTypes: true })
-      .filter((e) => e.isDirectory() || (opts?.includeFiles && e.isFile()))
-      .map((e) => ({ name: e.name, isDir: e.isDirectory() }));
+      .filter((e) => e.isDirectory());
   } catch {
     return input;
   }
@@ -52,8 +48,7 @@ export function completePath(
   );
   if (matches.length === 0) return input;
   if (matches.length === 1) {
-    const m = matches[0];
-    return `${dir}${m.name}${m.isDir ? '/' : ''}`;
+    return `${dir}${matches[0].name}/`;
   }
   // Longest common prefix (case-insensitive), keeping the first match's casing.
   let common = matches[0].name;
@@ -168,10 +163,6 @@ export interface Field {
   label: string;
   default?: string;
   secret?: boolean;
-  /** Render a select (instead of a text input) over these choices. */
-  options?: { label: string; value: string }[];
-  /** A filesystem path — enables case-insensitive Tab completion. */
-  path?: boolean;
   /** Candidate values for Tab completion (e.g. installed model names). Resolved
    * when the field opens; Tab then completes against the returned list. */
   completions?: (v: Record<string, string>) => string[] | Promise<string[]>;

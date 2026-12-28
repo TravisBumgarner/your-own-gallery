@@ -14,7 +14,6 @@ import {
 import type { StatsFilters, StatsResponse } from 'shared/types';
 
 import { describeFilters } from '../components/ActiveFilterChips';
-import { useMountTransition } from '../components/AnimatedDialog';
 import { BOTTOM_BAR_CLEARANCE } from '../components/BottomBar';
 import FilterSidebar from '../components/filters/FilterSidebar';
 import type { SheetView } from '../components/filters/sheetData';
@@ -35,6 +34,8 @@ import {
 import { fetchStats } from '../lib/stats';
 import { type Mark, narrowFilters } from '../lib/statsMarks';
 import type { PhotoFilters } from '../lib/types';
+import { useEscape } from '../lib/useEscape';
+import { useMountTransition } from '../lib/useMountTransition';
 import { SPACING } from '../styles/styleConsts';
 import { useTheme } from '../styles/useTheme';
 
@@ -54,6 +55,13 @@ export default function StatsScreen() {
 
   const isMobile = useWindowDimensions().width < MOBILE_BREAKPOINT;
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // As in the gallery, switching layout closes the open panel.
+  const [wasMobile, setWasMobile] = useState(isMobile);
+  if (wasMobile !== isMobile) {
+    setWasMobile(isMobile);
+    setFiltersOpen(false);
+  }
+  useEscape(filtersOpen, () => setFiltersOpen(false));
   // Which screen of the phone's filter panel is showing.
   const [sheetView, setSheetView] = useState<SheetView>('find');
   const sheetOpen = isMobile && filtersOpen;
@@ -100,18 +108,9 @@ export default function StatsScreen() {
   }, []);
 
   // The filter panel works on the gallery's filters, which also hold a sort.
-  const updateFromPanel = useCallback(
-    (change: (current: PhotoFilters) => PhotoFilters) =>
-      setFilters((prev) => {
-        const { sortBy, sortOrder, ...next } = change(prev);
-        return next;
-      }),
-    [],
-  );
-
   const replaceFromPanel = useCallback(
-    (next: PhotoFilters) => updateFromPanel(() => next),
-    [updateFromPanel],
+    ({ sortBy, sortOrder, ...next }: PhotoFilters) => setFilters(next),
+    [],
   );
 
   const chips = describeFilters(filters);
@@ -173,7 +172,6 @@ export default function StatsScreen() {
             open={filtersOpen && !isMobile}
             filters={filters}
             onFiltersChange={replaceFromPanel}
-            onFiltersUpdate={updateFromPanel}
           />
         </SlidePanel>
 
@@ -247,9 +245,9 @@ export default function StatsScreen() {
           view={sheetView}
           onViewChange={setSheetView}
           onClose={() => setFiltersOpen(false)}
+          onClear={() => setFilters({})}
           filters={filters}
           onFiltersChange={replaceFromPanel}
-          onFiltersUpdate={updateFromPanel}
           fallbackTotal={stats?.totalPhotos ?? null}
         />
       ) : null}

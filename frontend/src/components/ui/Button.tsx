@@ -73,7 +73,6 @@ export function Button({
     variant === 'text' && !filled
       ? {}
       : {
-          borderRadius: theme.radius.control,
           backgroundColor: filled ? colors.primary : colors.background,
           ...(variant === 'outline' && {
             borderWidth: 1,

@@ -6,6 +6,7 @@ import {
   monthRange,
   orderDays,
   parseDay,
+  pickedPart,
   shiftMonth,
   sumDayCounts,
   toDay,
@@ -59,5 +60,24 @@ describe('calendar', () => {
       months: { '2026-12': 5, '2025-01': 4 },
       years: { '2026': 5, '2025': 4 },
     });
+  });
+});
+
+describe('pickedPart', () => {
+  const june: [string, string] = ['2024-06-01', '2024-06-30'];
+
+  it('marks the ends, what is between, and nothing else', () => {
+    expect(pickedPart(june, '2024-06-10', '2024-08-02')).toBe('edge');
+    expect(pickedPart(june, '2024-05-10', '2024-06-01')).toBe('edge');
+    expect(pickedPart(june, '2024-05-10', '2024-07-01')).toBe('inside');
+    expect(pickedPart(june, '2024-07-01', '2024-07-09')).toBeNull();
+    expect(pickedPart(june, '2024-05-01', '2024-05-31')).toBeNull();
+  });
+
+  it('leaves a missing start or end open', () => {
+    expect(pickedPart(june, '2024-05-10', undefined)).toBe('inside');
+    expect(pickedPart(june, undefined, '2024-07-01')).toBe('inside');
+    expect(pickedPart(june, '2024-07-01', undefined)).toBeNull();
+    expect(pickedPart(june, undefined, undefined)).toBeNull();
   });
 });

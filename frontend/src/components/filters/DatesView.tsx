@@ -12,7 +12,7 @@ interface DatesViewProps {
   onBack: () => void;
 }
 
-/** The calendar as a screen of the phone's Filters panel. */
+/** The calendar as its own filter screen. */
 export default function DatesView({ data, onBack }: DatesViewProps) {
   const { filters, counts, catalog, apply } = data;
   const pick = useDatePick(filters.startDate, filters.endDate, (start, end) =>

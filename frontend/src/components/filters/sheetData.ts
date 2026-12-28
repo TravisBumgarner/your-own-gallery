@@ -21,23 +21,12 @@ export type SheetView =
 /** What every filter screen needs: the filters, the numbers, and a way to change them. */
 export interface SheetData {
   filters: PhotoFilters;
-  /** Null until the first counts reply; options then show no number. */
+  /** Null before the first reply and after a failed one: no numbers show. */
   counts: FilterCounts | null;
   /** The counts are for the previous filters; new ones are on their way. */
   countsStale: boolean;
   catalog: Catalog;
-  apply: (
-    next: PhotoFilters,
-    options?: { history?: 'push' | 'replace' },
-  ) => void;
-  /**
-   * Like `apply`, but works from the filters as they are at that moment.
-   * For changes that land after a delay, when `filters` may be out of date.
-   */
-  update: (
-    change: (current: PhotoFilters) => PhotoFilters,
-    options?: { history?: 'push' | 'replace' },
-  ) => void;
+  apply: (next: PhotoFilters) => void;
 }
 
 /**

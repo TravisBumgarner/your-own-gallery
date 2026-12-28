@@ -16,7 +16,7 @@ export interface BottomBarItem {
   onPress: () => void;
   /**
    * `wide` draws the item as a search-box-shaped button that fills the spare
-   * width, showing its label inside. Used for the phone bar's main action.
+   * width, showing its label inside. Used for Search.
    */
   variant?: 'wide';
   /** A small count shown on the button, e.g. how many filters are on. */

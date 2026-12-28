@@ -19,10 +19,13 @@ async function main() {
   try {
     await storage.put(key, probe);
     const back = await storage.get(key);
-    if (!back.equals(probe)) throw new Error('read-back did not match what was written');
+    if (!back.equals(probe))
+      throw new Error('read-back did not match what was written');
     await storage.delete(key);
   } catch (err) {
-    console.error(`\nCan’t write to the gallery folder on this computer (${url}).`);
+    console.error(
+      `\nCan’t write to the gallery folder on this computer (${url}).`,
+    );
     console.error(`  ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
   }

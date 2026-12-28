@@ -68,3 +68,19 @@ export function sumDayCounts(days: Record<string, number>): {
   }
   return { months, years };
 }
+
+/**
+ * How the days from `first` to `last` meet the picked dates: 'edge' if they hold
+ * the picked start or end, 'inside' if they fall between, null if they don't
+ * overlap. A missing start or end leaves that side open.
+ */
+export function pickedPart(
+  [first, last]: [string, string],
+  start: string | undefined,
+  end: string | undefined,
+): 'edge' | 'inside' | null {
+  if (!start && !end) return null;
+  if ((start && last < start) || (end && first > end)) return null;
+  const holds = (day?: string) => !!day && day >= first && day <= last;
+  return holds(start) || holds(end) ? 'edge' : 'inside';
+}

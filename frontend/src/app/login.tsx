@@ -42,18 +42,15 @@ export default function LoginScreen() {
     styles.input,
     {
       backgroundColor: palette.background,
-      borderWidth: Math.max(theme.hairline, 1),
+      borderWidth: theme.hairline,
       borderColor: palette.divider,
-      borderRadius: theme.radius.control,
       color: palette.textPrimary,
     },
   ];
   const submitDisabled = loading || !password;
 
   return (
-    <View
-      style={[styles.screen, { backgroundColor: palette.background }]}
-    >
+    <View style={[styles.screen, { backgroundColor: palette.background }]}>
       <View style={[styles.card, theme.surfaces.card]}>
         <Text style={[styles.title, { color: palette.textPrimary }]}>
           Login
@@ -85,12 +82,13 @@ export default function LoginScreen() {
             styles.submit,
             {
               backgroundColor: palette.primary,
-              borderRadius: theme.radius.control,
               opacity: submitDisabled ? 0.5 : pressed ? 0.8 : 1,
             },
           ]}
         >
-          <Text style={[styles.submitLabel, { color: palette.primaryContrast }]}>
+          <Text
+            style={[styles.submitLabel, { color: palette.primaryContrast }]}
+          >
             {loading ? 'Signing in...' : 'Sign In'}
           </Text>
         </Pressable>

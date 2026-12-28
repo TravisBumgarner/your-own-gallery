@@ -10,6 +10,7 @@ import {
   monthRange,
   orderDays,
   parseDay,
+  pickedPart,
   shiftMonth,
   sumDayCounts,
   toDay,
@@ -112,6 +113,11 @@ export default function DateCalendar({
       pickingMonth ? { year: year + by, month } : shiftMonth(year, month, by),
     );
 
+  const pickedFill = {
+    edge: colors.primary,
+    inside: colors.surfaceElevated,
+  };
+
   const cells: (number | null)[] = [
     ...Array.from({ length: firstWeekday(year, month) }, () => null),
     ...Array.from({ length: daysInMonth(year, month) }, (_, i) => i + 1),
@@ -160,6 +166,8 @@ export default function DateCalendar({
           {MONTH_ABBREVIATIONS.map((name, index) => {
             const count =
               totals.months[toDay(year, index + 1, 1).slice(0, 7)] ?? 0;
+            const picked = pickedPart(monthRange(year, index + 1), start, end);
+            const isEdge = picked === 'edge';
             return (
               <Pressable
                 key={name}
@@ -168,22 +176,31 @@ export default function DateCalendar({
                   setPickingMonth(false);
                 }}
                 accessibilityRole="button"
+                accessibilityState={{ selected: !!picked }}
                 accessibilityLabel={`${MONTH_NAMES[index]} ${year}, ${formatPhotoCount(count)}`}
                 style={({ pressed }) => [
                   styles.month,
                   {
-                    backgroundColor: colors.background,
-                    borderColor:
-                      index + 1 === month ? colors.textPrimary : colors.divider,
+                    backgroundColor: picked
+                      ? pickedFill[picked]
+                      : colors.background,
+                    borderColor: colors.divider,
                     opacity: pressed ? 0.6 : 1,
                   },
                 ]}
               >
-                <AppText variant="body" tone={count ? 'primary' : 'secondary'}>
+                <AppText
+                  variant="body"
+                  tone={isEdge ? 'contrast' : count ? 'primary' : 'secondary'}
+                >
                   {name}
                 </AppText>
                 {count ? (
-                  <AppText variant="meta" tone="secondary" tabular>
+                  <AppText
+                    variant="meta"
+                    tone={isEdge ? 'contrast' : 'secondary'}
+                    tabular
+                  >
                     {count.toLocaleString('en-US')}
                   </AppText>
                 ) : null}
@@ -220,23 +237,21 @@ export default function DateCalendar({
               }
               const day = toDay(year, month, dayNumber);
               const count = dayCounts[day] ?? 0;
-              const inRange = !!start && !!end && day >= start && day <= end;
-              const isEdge = inRange && (day === start || day === end);
+              const picked = pickedPart([day, day], start, end);
+              const isEdge = picked === 'edge';
               return (
                 <Pressable
                   key={day}
                   onPress={() => pick.tapDay(day)}
                   accessibilityRole="button"
-                  accessibilityState={{ selected: inRange }}
+                  accessibilityState={{ selected: !!picked }}
                   accessibilityLabel={`${MONTH_NAMES[month - 1]} ${dayNumber}, ${formatPhotoCount(count)}`}
                   style={({ pressed }) => [
                     styles.day,
                     {
-                      backgroundColor: isEdge
-                        ? colors.primary
-                        : inRange
-                          ? colors.surfaceElevated
-                          : 'transparent',
+                      backgroundColor: picked
+                        ? pickedFill[picked]
+                        : 'transparent',
                       opacity: pressed ? 0.6 : 1,
                     },
                   ]}
