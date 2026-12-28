@@ -1,11 +1,9 @@
 import React from 'react';
 import { Box, Text } from 'ink';
-import SelectInput from 'ink-select-input';
 import { useEffect, useMemo, useState } from 'react';
 import {
   applicableFields,
   completeFromList,
-  completePath,
   type Field,
   loadExistingValues,
   writeConfigFiles,
@@ -138,49 +136,33 @@ export function Setup({
 
   return (
     <Box flexDirection="column">
-      {field.options ? (
-        <Box flexDirection="column">
-          <Text>{field.label}</Text>
-          <SelectInput
-            initialIndex={Math.max(
-              0,
-              field.options.findIndex((o) => o.value === effectiveDefault(field)),
-            )}
-            items={field.options}
-            onSelect={(item) => submit(item.value)}
-          />
-        </Box>
-      ) : (
-        <Box>
-          <Text>
-            {field.label}
-            {field.label.endsWith('?') ? ' ' : ': '}
-          </Text>
-          <TextField
-            value={draft}
-            onChange={setDraft}
-            onSubmit={submit}
-            mask={field.secret ? '*' : undefined}
-            // Nothing typed yet: Tab takes the suggested value.
-            onTab={(val) =>
-              !val
-                ? effectiveDefault(field)
-                : field.completions
-                  ? completeFromList(val, completions)
-                  : field.path
-                    ? completePath(val)
-                    : val
-            }
-            placeholder={
-              field.secret
-                ? effectiveDefault(field)
-                  ? '(unchanged — enter to keep)'
-                  : undefined
-                : effectiveDefault(field) || undefined
-            }
-          />
-        </Box>
-      )}
+      <Box>
+        <Text>
+          {field.label}
+          {field.label.endsWith('?') ? ' ' : ': '}
+        </Text>
+        <TextField
+          value={draft}
+          onChange={setDraft}
+          onSubmit={submit}
+          mask={field.secret ? '*' : undefined}
+          // Nothing typed yet: Tab takes the suggested value.
+          onTab={(val) =>
+            !val
+              ? effectiveDefault(field)
+              : field.completions
+                ? completeFromList(val, completions)
+                : val
+          }
+          placeholder={
+            field.secret
+              ? effectiveDefault(field)
+                ? '(unchanged — enter to keep)'
+                : undefined
+              : effectiveDefault(field) || undefined
+          }
+        />
+      </Box>
       {hintText ? <Text dimColor>  {hintText}</Text> : null}
       <Text dimColor>  Enter keeps it · Tab fills it in · Esc to go back</Text>
       {checking ? <Text color="cyan">  checking…</Text> : null}

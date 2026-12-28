@@ -6,8 +6,8 @@ import {
   useState,
 } from 'react';
 
-import { apiFetch } from './api';
-import { isServerConfigured, loadServerUrl } from './serverUrl';
+import { apiFetch, setOnUnauthorized } from './api';
+import { clearCatalog } from './catalog';
 
 type AuthState = {
   isAuthenticated: boolean;
@@ -22,23 +22,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);
 
+  // An expired login: the screens go to the login page once this is false.
   useEffect(() => {
-    // Hydrate the saved server URL before checking auth — apiFetch reads it
-    // synchronously, so it must be in place first. On native with no server
-    // configured yet (fresh install) there's nothing to check; drop straight to
-    // the login screen, where the user enters the address + password. On web the
-    // backend is always the page origin, so we go straight to the auth check.
-    loadServerUrl()
-      .then(() => {
-        if (!isServerConfigured()) {
-          setIsAuthenticated(false);
-          return;
-        }
-        return apiFetch('/api/auth/check')
-          .then((res) => res.json())
-          .then((data) => setIsAuthenticated(data.authenticated === true))
-          .catch(() => setIsAuthenticated(false));
-      })
+    setOnUnauthorized(() => {
+      clearCatalog();
+      setIsAuthenticated(false);
+    });
+    return () => setOnUnauthorized(null);
+  }, []);
+
+  useEffect(() => {
+    apiFetch('/api/auth/check')
+      .then((res) => res.json())
+      .then((data) => setIsAuthenticated(data.authenticated === true))
+      .catch(() => setIsAuthenticated(false))
       .finally(() => setLoading(false));
   }, []);
 
@@ -48,6 +45,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // logout even if request fails
     }
+    // Don't keep the library in memory once logged out.
+    clearCatalog();
     setIsAuthenticated(false);
   };
 

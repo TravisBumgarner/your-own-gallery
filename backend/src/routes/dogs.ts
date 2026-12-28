@@ -9,7 +9,7 @@ const db = createDb(config.DATABASE_URL);
 export const router = Router();
 
 // GET /api/dogs/labels — distinct labels in use with dog counts, for the
-// Dogs filter sidebar. If two clusters share a label (after labeling or
+// Dogs filter. If two clusters share a label (after labeling or
 // merging in offline-processing), counts are summed.
 //
 // The serving app is read-only: dog detection, clustering, and the labeling /
@@ -20,13 +20,13 @@ router.get('/dogs/labels', async (_req, res) => {
     const rows = await db
       .select({
         dogLabel: dogClusters.dogLabel,
-        dogCount: sql<number>`count(${dogs.id})`,
+        photoCount: sql<number>`count(distinct ${dogs.photoUuid})`,
       })
       .from(dogClusters)
       .leftJoin(dogs, eq(dogs.clusterId, dogClusters.id))
       .where(isNotNull(dogClusters.dogLabel))
       .groupBy(dogClusters.dogLabel)
-      .orderBy(desc(sql`count(${dogs.id})`));
+      .orderBy(desc(sql`count(distinct ${dogs.photoUuid})`));
     res.json({ labels: rows });
   } catch (err) {
     console.error('GET /dogs/labels failed:', err);

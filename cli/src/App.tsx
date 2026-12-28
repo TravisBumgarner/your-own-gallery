@@ -57,17 +57,8 @@ type Screen =
 
 /** Open a URL in the browser (best-effort; it's shown on screen anyway). */
 function openUrl(url: string): void {
-  const [cmd, args] =
-    process.platform === 'darwin'
-      ? ['open', [url]]
-      : process.platform === 'win32'
-        ? ['cmd', ['/c', 'start', '', url]]
-        : ['xdg-open', [url]];
   try {
-    spawn(cmd as string, args as string[], {
-      stdio: 'ignore',
-      detached: true,
-    }).unref();
+    spawn('open', [url], { stdio: 'ignore', detached: true }).unref();
   } catch {
     // no opener — the URL is printed on screen
   }
@@ -114,6 +105,9 @@ export function App() {
     prefs.importDir || expandHome('~/Dropbox/Pictures'),
   );
   const [importing, setImporting] = useState(prefs.importing);
+  // What was picked to import, held here until the checks pass. Backing out
+  // before then leaves nothing behind.
+  const [picked, setPicked] = useState({ photos: false, videos: [] as string[] });
   const [importDraft, setImportDraft] = useState('');
   const [checkError, setCheckError] = useState('');
   const [scanning, setScanning] = useState(false);
@@ -161,12 +155,19 @@ export function App() {
     [screen],
   );
 
-  const startRun = (fromImport = false) => {
+  const setUpRun = (photos = false, videos: string[] = []) => {
     setNotes([]);
+    setPicked({ photos, videos });
+    setScreen('tagging');
+  };
+
+  // The checks passed: from here on it can be resumed.
+  const beginRun = () => {
+    if (picked.videos.length) queueVideos(importDir, picked.videos);
     setUnfinished(true);
     // Still owed from an earlier attempt, if that one never got to it.
-    setImporting((owed) => owed || fromImport);
-    setScreen('tagging');
+    setImporting((owed) => owed || picked.photos);
+    setScreen('run-pre');
   };
 
   const chooseFolder = (raw: string) => {
@@ -335,7 +336,7 @@ export function App() {
               { label: 'Quit', value: 'quit' },
             ]}
             onSelect={(item) => {
-              if (item.value === 'resume') startRun();
+              if (item.value === 'resume') setUpRun();
               else if (item.value === 'quit') exit();
               else {
                 setImportDraft('');
@@ -424,9 +425,7 @@ export function App() {
             ]}
             onSelect={(item) => {
               if (item.value === 'go') {
-                if (videoScan.files.length)
-                  queueVideos(importDir, videoScan.files);
-                startRun(newPhotos > 0);
+                setUpRun(newPhotos > 0, videoScan.files);
               } else {
                 setScreen('videos-since');
               }
@@ -442,7 +441,7 @@ export function App() {
           </Text>
           <Runner
             steps={checks}
-            onDone={() => setScreen('run-pre')}
+            onDone={beginRun}
             onStop={() => setScreen('start')}
             onFail={(output) => {
               setCheckError(output);

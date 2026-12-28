@@ -4,9 +4,9 @@ import Database from 'better-sqlite3';
 import { asc, desc, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { photos } from 'shared/db/schema';
-import { buildFilterConditions, querySections } from './photos.js';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildFilterConditions, querySections, sortColumn } from './photos.js';
 
 // In-memory SQLite for testing
 let sqlite: InstanceType<typeof Database>;
@@ -35,7 +35,6 @@ function seedPhotos() {
       dateCaptured: new Date('2024-01-15T10:30:00Z'),
       iso: 200,
       aperture: 1.8,
-      rating: 4,
     },
     {
       uuid: 'bbb-222',
@@ -44,7 +43,6 @@ function seedPhotos() {
       dateCaptured: new Date('2024-03-22T18:45:00Z'),
       iso: 800,
       aperture: 2.8,
-      rating: 3,
     },
     {
       uuid: 'ccc-333',
@@ -53,7 +51,6 @@ function seedPhotos() {
       dateCaptured: new Date('2024-01-24T14:00:00Z'),
       iso: 100,
       aperture: 1.8,
-      rating: 5,
     },
     {
       uuid: 'ddd-444',
@@ -62,7 +59,6 @@ function seedPhotos() {
       dateCaptured: new Date('2024-06-15T12:00:00Z'),
       iso: 400,
       aperture: 5.6,
-      rating: null,
     },
     // No EXIF: exercises NULL group placement (first asc, last desc)
     {
@@ -72,7 +68,6 @@ function seedPhotos() {
       dateCaptured: null,
       iso: null,
       aperture: null,
-      rating: null,
     },
   ];
   for (const row of rows) {
@@ -180,14 +175,40 @@ describe('querySections', () => {
     ]);
   });
 
-  it('returns a single section for ungrouped sorts (rating)', async () => {
-    const sections = await querySections(
-      db as unknown as QueryDb,
-      'rating',
-      'desc',
-      undefined,
-    );
-    expect(sections).toEqual([{ key: null, count: 5 }]);
+  it('lists filename groups in the order the photos come in', async () => {
+    const [example] = db.select().from(photos).limit(1).all();
+    for (const filename of ['_DSC1.jpg', '1.jpg', '~a.jpg']) {
+      const { id: _id, ...rest } = example;
+      db.insert(photos)
+        .values({ ...rest, uuid: filename, filename })
+        .run();
+    }
+    try {
+      for (const [sortOrder, orderFn] of [
+        ['asc', asc],
+        ['desc', desc],
+      ] as const) {
+        const letters = db
+          .select({ filename: photos.filename })
+          .from(photos)
+          .orderBy(orderFn(sortColumn('filename')), asc(photos.id))
+          .all()
+          .map((row) => row.filename[0].toUpperCase());
+        const sections = await querySections(
+          db as unknown as QueryDb,
+          'filename',
+          sortOrder,
+          undefined,
+        );
+        expect(sections.map((s) => s.key)).toEqual([...new Set(letters)]);
+      }
+    } finally {
+      sqlite
+        .prepare(
+          "DELETE FROM photos WHERE uuid IN ('_DSC1.jpg', '1.jpg', '~a.jpg')",
+        )
+        .run();
+    }
   });
 
   it('respects filter conditions', async () => {
@@ -235,7 +256,7 @@ describe('querySections', () => {
   it('returns no sections when nothing matches', async () => {
     const sections = await querySections(
       db as unknown as QueryDb,
-      'rating',
+      'dateCaptured',
       'desc',
       sql`1 = 0`,
     );

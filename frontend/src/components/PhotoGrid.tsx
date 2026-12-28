@@ -6,20 +6,23 @@ import {
   type ListRenderItem,
   Pressable,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
   type ViewToken,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Photo } from '../lib/types';
-import { FONT_SIZES, SPACING } from '../styles/styleConsts';
+import { SPACING, TOUCH } from '../styles/styleConsts';
 import { useTheme } from '../styles/useTheme';
 import { groupPhotosBySort } from '../utils/groupPhotos';
+import { BOTTOM_BAR_CLEARANCE } from './BottomBar';
 import PhotoCard from './PhotoCard';
+import { MOBILE_BREAKPOINT } from './SlidePanel';
 import { Tooltip } from './Tooltip';
+import { AppText } from './ui';
 
 interface PhotoGridProps {
   photos: Photo[];
@@ -28,10 +31,22 @@ interface PhotoGridProps {
   columnCount: number;
   sortBy: string | undefined;
   collapsedSections: Set<string>;
+  /**
+   * Total photos in each section (not just the loaded ones), by section key.
+   * Null when the outline isn't known; headers then show no count.
+   */
+  sectionCounts: Map<string, number> | null;
   onToggleSection: (key: string) => void;
   onLoadMore: () => void;
   onPhotoPress: (photo: Photo) => void;
   onColumnCountChange?: (count: number) => void;
+  /**
+   * Scroll so this section's header is at the top. Change `nonce` to scroll
+   * again to the same section. Waits for the section to be loaded.
+   */
+  scrollTarget?: { key: string; nonce: number } | null;
+  /** Called with the key of the section at the top of the view as it changes. */
+  onTopSectionChange?: (sectionKey: string) => void;
 }
 
 const MIN_COLUMNS = 1;
@@ -46,14 +61,16 @@ type Row =
       sectionKey: string;
       label: string;
       collapsed: boolean;
+      count: number | undefined;
     }
-  | { type: 'row'; key: string; photos: Photo[] };
+  | { type: 'row'; key: string; sectionKey: string | null; photos: Photo[] };
 
 function buildRows(
   photos: Photo[],
   sortBy: string | undefined,
   columns: number,
   collapsed: Set<string>,
+  counts: Map<string, number> | null,
 ): Row[] {
   // No sort/grouping (e.g. AI content search results) → flat grid of chunks.
   if (!sortBy) {
@@ -63,6 +80,7 @@ function buildRows(
       rows.push({
         type: 'row',
         key: `r-${chunk[0].id}`,
+        sectionKey: null,
         photos: chunk,
       });
     }
@@ -79,6 +97,7 @@ function buildRows(
       sectionKey: section.key,
       label: section.label,
       collapsed: isCollapsed,
+      count: counts?.get(section.key),
     });
     if (isCollapsed) continue;
     for (let i = 0; i < section.photos.length; i += columns) {
@@ -86,6 +105,7 @@ function buildRows(
       rows.push({
         type: 'row',
         key: `r-${section.key}-${chunk[0].id}`,
+        sectionKey: section.key,
         photos: chunk,
       });
     }
@@ -108,16 +128,20 @@ function PhotoGrid({
   columnCount,
   sortBy,
   collapsedSections,
+  sectionCounts,
   onToggleSection,
   onLoadMore,
   onPhotoPress,
   onColumnCountChange,
+  scrollTarget = null,
+  onTopSectionChange,
 }: PhotoGridProps) {
   const theme = useTheme();
   const palette = theme.colors;
+  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const cellSize = Math.floor(width / columnCount);
-  const isMobile = width < 600;
+  const isMobile = width < MOBILE_BREAKPOINT;
 
   const listRef = useRef<FlatList<Row>>(null);
 
@@ -125,13 +149,25 @@ function PhotoGrid({
   // the user is scrolled inside the section being collapsed.
   const firstVisibleKeyRef = useRef<string | null>(null);
   const pendingScrollKeyRef = useRef<string | null>(null);
+  // The viewability callback must keep one identity for the list's lifetime,
+  // so it reaches the latest prop through a ref.
+  const onTopSectionChangeRef = useRef(onTopSectionChange);
+  onTopSectionChangeRef.current = onTopSectionChange;
+  const topSectionRef = useRef<string | null>(null);
   const handleViewableItemsChanged = useRef(
     ({ viewableItems }: { viewableItems: ViewToken[] }) => {
       firstVisibleKeyRef.current = viewableItems[0]?.key ?? null;
+      const sectionKey = (viewableItems[0]?.item as Row | undefined)
+        ?.sectionKey;
+      if (sectionKey && sectionKey !== topSectionRef.current) {
+        topSectionRef.current = sectionKey;
+        onTopSectionChangeRef.current?.(sectionKey);
+      }
     },
   ).current;
-  const viewabilityConfig = useRef({ viewAreaCoveragePercentThreshold: 0 })
-    .current;
+  const viewabilityConfig = useRef({
+    viewAreaCoveragePercentThreshold: 0,
+  }).current;
 
   const handleToggleSection = useCallback(
     (key: string, currentlyCollapsed: boolean) => {
@@ -199,8 +235,9 @@ function PhotoGrid({
   );
 
   const rows = useMemo(
-    () => buildRows(photos, sortBy, columnCount, collapsedSections),
-    [photos, sortBy, columnCount, collapsedSections],
+    () =>
+      buildRows(photos, sortBy, columnCount, collapsedSections, sectionCounts),
+    [photos, sortBy, columnCount, collapsedSections, sectionCounts],
   );
 
   // After a collapse rebuilds the rows, land the viewport on the collapsed
@@ -220,6 +257,26 @@ function PhotoGrid({
       });
     }
   }, [rows]);
+
+  // Jump requests (the date scrubber). The target may still be loading, so
+  // the request waits here until its header shows up in the rows.
+  const pendingJumpRef = useRef<string | null>(null);
+  const jumpNonce = scrollTarget?.nonce;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new nonce is a new request, even for the same key
+  useEffect(() => {
+    pendingJumpRef.current = scrollTarget?.key ?? null;
+  }, [jumpNonce]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-check when a request arrives as well as when rows change
+  useEffect(() => {
+    const key = pendingJumpRef.current;
+    if (!key) return;
+    const index = rows.findIndex(
+      (r) => r.type === 'header' && r.sectionKey === key,
+    );
+    if (index < 0) return;
+    pendingJumpRef.current = null;
+    listRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0 });
+  }, [rows, jumpNonce]);
 
   const stickyIndices = useMemo(
     () =>
@@ -242,6 +299,7 @@ function PhotoGrid({
             } ${item.label}`}
             style={({ pressed }) => [
               styles.sectionHeader,
+              isMobile && styles.sectionHeaderTouch,
               {
                 backgroundColor: palette.surface,
                 borderBottomWidth: theme.hairline,
@@ -261,12 +319,22 @@ function PhotoGrid({
                 />
               </View>
             </Tooltip>
-            <Text
-              style={[styles.sectionHeaderText, { color: palette.textPrimary }]}
+            <AppText
+              variant={isMobile ? 'body' : 'label'}
+              weight={isMobile ? 'bold' : 'medium'}
               numberOfLines={1}
             >
               {item.label}
-            </Text>
+            </AppText>
+            {item.count !== undefined ? (
+              <AppText
+                variant={isMobile ? 'control' : 'label'}
+                tone="secondary"
+                tabular
+              >
+                {item.count.toLocaleString('en-US')}
+              </AppText>
+            ) : null}
           </Pressable>
         );
       }
@@ -283,7 +351,14 @@ function PhotoGrid({
         </View>
       );
     },
-    [cellSize, onPhotoPress, palette, theme.hairline, handleToggleSection],
+    [
+      cellSize,
+      onPhotoPress,
+      palette,
+      theme.hairline,
+      handleToggleSection,
+      isMobile,
+    ],
   );
 
   const keyExtractor = useCallback((r: Row) => r.key, []);
@@ -312,6 +387,10 @@ function PhotoGrid({
         }, 50);
       }}
       style={{ flex: 1, backgroundColor: palette.background }}
+      // Room for the floating bar, so it never covers the last row.
+      contentContainerStyle={{
+        paddingBottom: insets.bottom + BOTTOM_BAR_CLEARANCE,
+      }}
       ListFooterComponent={
         loading ? (
           <View style={styles.footer}>
@@ -345,11 +424,9 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.TINY,
     gap: SPACING.TINY,
   },
-  sectionHeaderText: {
-    flex: 1,
-    fontSize: FONT_SIZES.SMALL,
-    fontWeight: '600',
-    minWidth: 0,
+  sectionHeaderTouch: {
+    height: TOUCH.TARGET,
+    paddingVertical: 0,
   },
   sectionIconButton: {
     width: 28,

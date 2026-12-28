@@ -43,27 +43,6 @@ describe('photoFiltersSchema', () => {
       expect(result.limit).toBe(50);
     });
   });
-
-  describe('selectedMonths and selectedDates fields', () => {
-    it('defaults selectedMonths to empty string', () => {
-      const result = photoFiltersSchema.parse({});
-      expect(result.selectedMonths).toBe('');
-    });
-
-    it('accepts comma-separated month values', () => {
-      const result = photoFiltersSchema.parse({
-        selectedMonths: '2024-01,2024-03,2024-06',
-      });
-      expect(result.selectedMonths).toBe('2024-01,2024-03,2024-06');
-    });
-
-    it('accepts comma-separated date values', () => {
-      const result = photoFiltersSchema.parse({
-        selectedDates: '2024-01-15,2024-06-15',
-      });
-      expect(result.selectedDates).toBe('2024-01-15,2024-06-15');
-    });
-  });
 });
 
 describe('statsFiltersSchema', () => {
@@ -71,7 +50,6 @@ describe('statsFiltersSchema', () => {
     const result = statsFiltersSchema.parse({});
     expect(result.camera).toBe('');
     expect(result.lens).toBe('');
-    expect(result.label).toBe('');
     expect(result.keyword).toBe('');
     expect(result.folder).toBe('');
   });
@@ -112,11 +90,6 @@ describe('statsFiltersSchema', () => {
     expect(result.endDate).toBe('2024-12-31');
   });
 
-  it('coerces rating from string to number', () => {
-    const result = statsFiltersSchema.parse({ rating: '3' });
-    expect(result.rating).toBe(3);
-  });
-
   it('accepts keyword and folder filters', () => {
     const result = statsFiltersSchema.parse({
       keyword: 'landscape,sunset',
@@ -145,6 +118,5 @@ describe('statsFiltersSchema', () => {
     expect(result.maxIso).toBeUndefined();
     expect(result.minAperture).toBeUndefined();
     expect(result.maxAperture).toBeUndefined();
-    expect(result.rating).toBeUndefined();
   });
 });

@@ -1,32 +1,53 @@
-import { Redirect } from 'expo-router';
+import { Redirect, usePathname } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import {
   ActivityIndicator,
-  Pressable,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-
-import { useMountTransition } from '../components/AnimatedDialog';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import ActiveFilterChips, {
+  type ChipDescriptor,
   describeFilters,
-  FilterChip,
 } from '../components/ActiveFilterChips';
-import FilterPanel from '../components/FilterPanel';
-import FolderPanel from '../components/FolderPanel';
+import { BOTTOM_BAR_CLEARANCE } from '../components/BottomBar';
+import FilterSidebar from '../components/filters/FilterSidebar';
+import type { SheetView } from '../components/filters/sheetData';
+import DateScrubber from '../components/mobile/DateScrubber';
+import FilterSheet from '../components/mobile/FilterSheet';
 import PhotoGrid from '../components/PhotoGrid';
 import PhotoViewer from '../components/PhotoViewer';
-import SearchPanel from '../components/SearchPanel';
-import SettingsPanel from '../components/SettingsPanel';
 import SlidePanel, { MOBILE_BREAKPOINT } from '../components/SlidePanel';
-import SortModal from '../components/SortModal';
+import SortMenu, { sortButtonLabel } from '../components/SortMenu';
+import UndoToast from '../components/UndoToast';
+import { AppText, Button } from '../components/ui';
 import { apiFetch } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { type BottomBarItem, useSetBottomBarItems } from '../lib/bottomBar';
+import {
+  type BottomBarItem,
+  type BottomBarOptions,
+  useSetBottomBarItems,
+  useSetBottomBarOptions,
+} from '../lib/bottomBar';
+import {
+  resaveFilters,
+  setFilters,
+  updateFilters,
+  useFilters,
+} from '../lib/filterStore';
+import {
+  clearFilterRows,
+  clearFilters,
+  countFilterRows,
+  replaceFilters,
+} from '../lib/filters';
+import { sectionOffset } from '../lib/scrubber';
 import {
   getAutoColumnCount,
   setColumnCount,
@@ -38,26 +59,30 @@ import type {
   PhotosResponse,
   SectionsResponse,
 } from '../lib/types';
-import { SPACING } from '../styles/styleConsts';
+import { useEscape } from '../lib/useEscape';
+import { useMountTransition } from '../lib/useMountTransition';
+import { SPACING, TOUCH } from '../styles/styleConsts';
 import { useTheme } from '../styles/useTheme';
 import { getGroupKey, normalizeSectionKey } from '../utils/groupPhotos';
 
 const PAGE_SIZE = 100;
+/** How long the Undo toast stays up after a filter is removed. */
+const UNDO_MS = 6000;
 
-type PanelKey = 'search' | 'filter' | 'sort' | 'folder' | 'settings';
+type PanelKey = 'search' | 'filter' | 'folder';
 
 const PANEL_TITLES: Record<PanelKey, string> = {
   search: 'Search',
   filter: 'Filters',
-  sort: 'Sort',
   folder: 'Folders',
-  settings: 'Settings',
 };
 
-const DEFAULT_FILTERS: PhotoFilters = {
-  sortBy: 'dateCaptured',
-  sortOrder: 'desc',
-};
+/** The filter screen each desktop sidebar opens on. */
+const SIDEBAR_VIEWS = {
+  search: 'search',
+  filter: 'find',
+  folder: 'folders',
+} as const;
 
 function buildQueryString(
   filters: PhotoFilters,
@@ -85,11 +110,16 @@ export default function HomeScreen() {
   const theme = useTheme();
   const palette = theme.colors;
   const { isAuthenticated } = useAuth();
+  const pathname = usePathname();
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
 
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
+  // Photos matching the current filters, from the list response. Null until
+  // the first response; kept through refetches so the count doesn't blank.
+  const [total, setTotal] = useState<number | null>(null);
   // Section outline for the active grouping (keys + total counts, in display
   // order) from /photos/sections. Cumulative counts double as row offsets, so
   // loading can jump over collapsed sections. Tagged with the filters that
@@ -109,7 +139,9 @@ export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedPhoto, setSelectedPhoto] = useState<Photo | null>(null);
-  const [filters, setFilters] = useState<PhotoFilters>(DEFAULT_FILTERS);
+  // Filters and sort live in lib/filterStore (saved in the URL), not
+  // in this screen's state.
+  const filters = useFilters();
   // Every toolbar overlay shares one slide-out container; only one is open at
   // a time so they all behave identically. `panel` keeps its last value while
   // the sidebar animates closed, so the exit doesn't flash another panel's
@@ -119,8 +151,20 @@ export default function HomeScreen() {
     open: boolean;
   }>({ panel: 'search', open: false });
   const { panel } = panelState;
-  const activePanel = panelState.open ? panelState.panel : null;
-  const searchValue = filters.contentSearch || filters.search || '';
+  // Phones: the search-and-filter sheet (and which of its screens is up), and
+  // the sort menu in the grid header. Null/false when closed.
+  const [sheet, setSheet] = useState<SheetView | null>(null);
+  const [sortOpen, setSortOpen] = useState(false);
+  // The date scrubber can jump far past what's loaded. When it does, loading
+  // restarts at that section: `windowStart` is its index in the outline, and
+  // nothing before it is fetched. 0 means the grid starts at the first photo.
+  const [windowStart, setWindowStart] = useState(0);
+  const [scrollTarget, setScrollTarget] = useState<{
+    key: string;
+    nonce: number;
+  } | null>(null);
+  // Section at the top of the grid, reported by it: places the scrubber.
+  const [topSectionKey, setTopSectionKey] = useState<string | null>(null);
 
   const closePanel = useCallback(
     () => setPanelState((s) => ({ ...s, open: false })),
@@ -136,9 +180,7 @@ export default function HomeScreen() {
     [],
   );
 
-  // Column count: a saved override (set in Settings or by pinch) or auto-sized.
-  // Slice subscription: the gallery must not re-render on unrelated settings
-  // writes (filter section toggles fire on every sidebar interaction).
+  // Column count: a saved override (set in the sort menu or by pinch) or auto-sized.
   const columnOverride = useSetting((s) => s.columnCount);
   const columnCount = columnOverride ?? getAutoColumnCount(width);
 
@@ -153,12 +195,12 @@ export default function HomeScreen() {
   const groupingFor = (f: PhotoFilters) =>
     f.contentSearch ? undefined : (f.sortBy ?? 'dateCaptured');
   const [displayedSortBy, setDisplayedSortBy] = useState<string | undefined>(
-    () => groupingFor(DEFAULT_FILTERS),
+    () => groupingFor(filters),
   );
   // Filters (as a JSON key) that produced the photos currently displayed —
   // pairs the section outline with the right photo set during transitions.
   const [displayedKey, setDisplayedKey] = useState(() =>
-    JSON.stringify(DEFAULT_FILTERS),
+    JSON.stringify(filters),
   );
 
   // Set when a skip-offset fetch produced nothing new (section metadata
@@ -206,6 +248,7 @@ export default function HomeScreen() {
           return [...prev, ...fresh];
         });
         setHasMore(data.pagination.hasMore);
+        setTotal(data.pagination.total);
       } catch (e) {
         if ((e as Error)?.name === 'AbortError') return;
         setError(e instanceof Error ? e.message : 'Failed to load photos');
@@ -222,12 +265,16 @@ export default function HomeScreen() {
 
   // Initial + filter-change fetch (always page 1, no append)
   const filtersKey = useMemo(() => JSON.stringify(filters), [filters]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: filtersKey stands for filters
   useEffect(() => {
     if (!isAuthenticated) return;
     setPage(1);
+    setWindowStart(0);
+    setTopSectionKey(null);
+    // A scrubber jump still waiting to load belonged to the old results.
+    setScrollTarget(null);
     stallOffsetRef.current = null;
     fetchPhotos({ page: 1 }, filters, false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated, filtersKey, fetchPhotos]);
 
   // Fetch the section outline alongside page 1. Best-effort: on failure the
@@ -262,8 +309,17 @@ export default function HomeScreen() {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated, filtersKey]);
+
+  // Arriving here from login or another screen lands on a bare address even
+  // though filters are still set; put them back so a reload keeps them.
+  // Deferred a tick: when this screen mounts the address bar can still show
+  // the screen we came from.
+  useEffect(() => {
+    if (!isAuthenticated || pathname !== '/') return;
+    const timer = setTimeout(resaveFilters, 0);
+    return () => clearTimeout(timer);
+  }, [isAuthenticated, pathname]);
 
   // Section keys are sort-specific — clear collapse state when the grouping
   // of the photos on screen changes.
@@ -326,15 +382,20 @@ export default function HomeScreen() {
   const nextFetchOffset = useMemo(() => {
     if (!sectionOrder) return null;
     let offset = 0;
-    for (const s of sectionOrder) {
+    for (const [index, s] of sectionOrder.entries()) {
       const loaded = loadedCounts?.get(s.key) ?? 0;
-      if (!collapsedSections.has(s.key) && loaded < s.count) {
+      // Sections before a scrubber jump stay unloaded; see windowStart.
+      if (
+        index >= windowStart &&
+        !collapsedSections.has(s.key) &&
+        loaded < s.count
+      ) {
         return offset + loaded;
       }
       offset += s.count;
     }
     return null;
-  }, [sectionOrder, loadedCounts, collapsedSections]);
+  }, [sectionOrder, loadedCounts, collapsedSections, windowStart]);
 
   const moreAvailable = sectionOrder
     ? nextFetchOffset !== null && nextFetchOffset !== stallOffsetRef.current
@@ -386,6 +447,29 @@ export default function HomeScreen() {
     if (meta && loaded < meta.count) handleLoadMore();
   }, [collapsedSections, sectionOrder, loadedCounts, handleLoadMore]);
 
+  // Date scrubber: go to a section by its index in the outline. If it is
+  // already loaded, just scroll there. Otherwise restart loading from it,
+  // skipping everything between, and show it at the top once it arrives.
+  const jumpNonceRef = useRef(0);
+  const handleScrubJump = useCallback(
+    (index: number) => {
+      const target = sectionOrder?.[index];
+      if (!sectionOrder || !target) return;
+      jumpNonceRef.current += 1;
+      setScrollTarget({ key: target.key, nonce: jumpNonceRef.current });
+      const loaded = loadedCounts?.get(target.key) ?? 0;
+      if (loaded > 0 && index >= windowStart) return;
+      setWindowStart(index);
+      stallOffsetRef.current = null;
+      fetchPhotos(
+        { offset: sectionOffset(sectionOrder, index) },
+        filters,
+        false,
+      );
+    },
+    [sectionOrder, loadedCounts, windowStart, filters, fetchPhotos],
+  );
+
   const handlePhotoPress = useCallback((photo: Photo) => {
     setSelectedPhoto(photo);
   }, []);
@@ -421,33 +505,77 @@ export default function HomeScreen() {
     [orderedPhotos],
   );
 
-  const handleFilterChange = useCallback((changed: Partial<PhotoFilters>) => {
-    setFilters((prev) => ({ ...prev, ...changed }));
-  }, []);
+  // The filters as they were before the last chip removal or clear, so the
+  // toast's Undo can put them back. Any other filter change drops it.
+  const [undo, setUndo] = useState<{
+    message: string;
+    filters: PhotoFilters;
+  } | null>(null);
+  const dismissUndo = useCallback(() => setUndo(null), []);
 
-  const handleSearchChange = useCallback((text: string) => {
-    setFilters((prev) => ({
-      ...prev,
-      search: text || undefined,
-      contentSearch: undefined,
-    }));
-  }, []);
+  const changeWithUndo = useCallback(
+    (message: string, change: (prev: PhotoFilters) => PhotoFilters) => {
+      setUndo({ message, filters });
+      setFilters(change(filters));
+    },
+    [filters],
+  );
 
-  const handleContentSearch = useCallback((text: string) => {
-    setFilters((prev) => ({
-      ...prev,
-      contentSearch: text || undefined,
-      search: undefined,
-    }));
-  }, []);
+  const handleFilterChange = useCallback(
+    (changed: Partial<PhotoFilters>) => {
+      dismissUndo();
+      updateFilters((prev) => replaceFilters(prev, changed));
+    },
+    [dismissUndo],
+  );
 
-  const handleResetFilters = useCallback(() => {
-    setFilters(DEFAULT_FILTERS);
-  }, []);
+  const handleRemoveChip = useCallback(
+    (chip: ChipDescriptor) => {
+      changeWithUndo(`${chip.label} removed`, (prev) =>
+        replaceFilters(prev, chip.clear),
+      );
+    },
+    [changeWithUndo],
+  );
 
-  const emptyStateChips = useMemo(() => describeFilters(filters), [filters]);
+  // Clears what's being filtered on but keeps the chosen sort.
+  const handleClearAll = useCallback(() => {
+    changeWithUndo('Filters cleared', clearFilters);
+  }, [changeWithUndo]);
+
+  // The Filters panel's own button: leaves the search and folder alone.
+  const handleClearPanel = useCallback(() => {
+    changeWithUndo('Filters cleared', clearFilterRows);
+  }, [changeWithUndo]);
+
+  const handleUndo = useCallback(() => {
+    if (undo) setFilters(undo.filters);
+    dismissUndo();
+  }, [undo, dismissUndo]);
+
+  const filterChips = useMemo(() => describeFilters(filters), [filters]);
+
+  // Every section's full size, for the grid's section headers.
+  const sectionCounts = useMemo(
+    () =>
+      orderingSections
+        ? new Map(orderingSections.map((s) => [s.key, s.count]))
+        : null,
+    [orderingSections],
+  );
 
   const isMobile = width < MOBILE_BREAKPOINT;
+  // Phone and desktop panels are separate, so switching layout closes both.
+  const [wasMobile, setWasMobile] = useState(isMobile);
+  if (wasMobile !== isMobile) {
+    setWasMobile(isMobile);
+    closePanel();
+    setSheet(null);
+    setSortOpen(false);
+  }
+  useEscape(panelState.open, closePanel);
+  useEscape(sheet !== null, () => setSheet(null));
+  useEscape(sortOpen, () => setSortOpen(false));
 
   // Refresh veil: while a filter/search change replaces the result set, fade
   // a translucent layer + spinner over the stale grid. The old photos hold
@@ -464,55 +592,117 @@ export default function HomeScreen() {
     opacity: refreshVeilProgress.value * 0.75,
   }));
 
-  // Committing a search leaves the panel open on desktop, where it's a sidebar
-  // beside the grid and filters are meant to be stacked. On mobile the panel is
-  // a full-screen modal, so staying open would hide the results just asked for.
-  const handleSearchCommit = useCallback(() => {
-    if (isMobile) closePanel();
-  }, [isMobile, closePanel]);
+  // The filter screens change filters directly; like any other change, that
+  // drops the pending Undo.
+  const handleSheetFilters = useCallback(
+    (next: PhotoFilters) => {
+      dismissUndo();
+      setFilters(next);
+    },
+    [dismissUndo],
+  );
 
-  // Publish this screen's actions into the shared bottom bar (left-justified).
-  const barItems = useMemo<BottomBarItem[]>(
-    () => [
+  // What the bar shows is on: the search term inside the Search button, and a
+  // count on Filters. The folder has its own button, so it isn't counted here.
+  const searchTerm =
+    filters.contentSearch || filters.filename || filters.search || '';
+  const filterCount = countFilterRows(filters);
+
+  // The bottom bar is the same at every size; its buttons open full-screen
+  // panels on phones and the sidebar on wider screens.
+  const barItems = useMemo<BottomBarItem[]>(() => {
+    const open = (view: SheetView, sidebar: PanelKey) => () => {
+      setSortOpen(false);
+      if (isMobile) setSheet(view);
+      else togglePanel(sidebar);
+    };
+    return [
       {
         key: 'search',
         icon: 'search',
-        label: 'Search',
-        active: activePanel === 'search' || !!searchValue,
-        onPress: () => togglePanel('search'),
+        // Shows what is being searched for, with an X to drop it.
+        label: searchTerm || 'Search',
+        variant: 'wide',
+        onClear: searchTerm
+          ? () =>
+              handleFilterChange({
+                contentSearch: undefined,
+                search: undefined,
+                filename: undefined,
+              })
+          : undefined,
+        onPress: open('search', 'search'),
       },
       {
         key: 'filter',
         icon: 'filter-list-alt',
         label: 'Filters',
-        active: activePanel === 'filter',
-        onPress: () => togglePanel('filter'),
+        badge: filterCount,
+        onPress: open('find', 'filter'),
       },
       {
         key: 'sort',
         icon: 'swap-vert',
-        label: 'Sort',
-        active: activePanel === 'sort',
-        onPress: () => togglePanel('sort'),
+        label: sortButtonLabel(
+          filters.sortBy ?? 'dateCaptured',
+          filters.sortOrder ?? 'desc',
+        ),
+        active: sortOpen,
+        onPress: () => setSortOpen((shown) => !shown),
       },
       {
         key: 'folder',
         icon: 'folder',
         label: 'Folders',
-        active: activePanel === 'folder' || !!filters.folder,
-        onPress: () => togglePanel('folder'),
+        badge: filters.folder ? 1 : undefined,
+        onPress: open('folders', 'folder'),
       },
-      {
-        key: 'settings',
-        icon: 'settings',
-        label: 'Settings',
-        active: activePanel === 'settings',
-        onPress: () => togglePanel('settings'),
-      },
-    ],
-    [activePanel, searchValue, filters.folder, togglePanel],
-  );
+    ];
+  }, [
+    isMobile,
+    searchTerm,
+    filterCount,
+    sortOpen,
+    filters,
+    togglePanel,
+    handleFilterChange,
+  ]);
   useSetBottomBarItems(barItems);
+
+  // On phones the sheet covers the bar's spot, so the bar steps aside.
+  const sheetOpen = isMobile && sheet !== null;
+  // The toast can't be seen behind the sheet, so its time starts afterwards.
+  useEffect(() => {
+    if (!undo || sheetOpen) return;
+    const timer = setTimeout(dismissUndo, UNDO_MS);
+    return () => clearTimeout(timer);
+  }, [undo, sheetOpen, dismissUndo]);
+  // The panel stays mounted while it animates closed, so it needs to know
+  // which screen it was showing after `sheet` has gone back to null.
+  const lastSheetRef = useRef<SheetView>('find');
+  if (sheet) lastSheetRef.current = sheet;
+  const sheetTransition = useMountTransition(
+    sheetOpen,
+    theme.motion.base,
+    theme.motion.fast,
+  );
+  const barOptions = useMemo<BottomBarOptions>(
+    () => ({ hidden: sheetOpen }),
+    [sheetOpen],
+  );
+  useSetBottomBarOptions(barOptions);
+
+  const sortBy = filters.sortBy ?? 'dateCaptured';
+  const sortOrder = filters.sortOrder ?? 'desc';
+  // The scrubber only makes sense for a date-ordered grid with an outline.
+  const scrubSections =
+    isMobile && displayedSortBy === 'dateCaptured' ? sectionOrder : null;
+  const scrubIndex = scrubSections
+    ? Math.max(
+        windowStart,
+        scrubSections.findIndex((s) => s.key === topSectionKey),
+      )
+    : 0;
 
   if (!isAuthenticated) return <Redirect href="/login" />;
 
@@ -527,60 +717,32 @@ export default function HomeScreen() {
           onClose={closePanel}
           title={PANEL_TITLES[panel]}
           headerAction={
-            panel === 'filter' ? (
-              <Pressable
-                onPress={handleResetFilters}
-                accessibilityLabel="Reset all filters"
-                style={({ pressed }) => [
-                  styles.resetButton,
-                  { opacity: pressed ? 0.6 : 1 },
-                ]}
-              >
-                <Text style={[styles.resetText, { color: palette.primary }]}>
-                  Reset
-                </Text>
-              </Pressable>
+            panel === 'filter' && filterCount > 0 ? (
+              <Button
+                label="Clear filters"
+                variant="text"
+                size="compact"
+                onPress={handleClearPanel}
+              />
             ) : undefined
           }
         >
-          {panel === 'search' ? (
-            <SearchPanel
-              value={searchValue}
-              onChange={handleSearchChange}
-              onContentSearch={handleContentSearch}
-              onApplyFilter={handleFilterChange}
-              peopleFilter={filters.people}
-              dogsFilter={filters.dogs}
-              keywordFilter={filters.keyword}
-              cameraFilter={filters.camera}
-              onCommit={handleSearchCommit}
-            />
-          ) : panel === 'filter' ? (
-            <FilterPanel
-              filters={filters}
-              onFilterChange={handleFilterChange}
-            />
-          ) : panel === 'sort' ? (
-            <SortModal
-              sortBy={filters.sortBy ?? 'dateCaptured'}
-              sortOrder={filters.sortOrder ?? 'desc'}
-              onChange={handleFilterChange}
-            />
-          ) : panel === 'folder' ? (
-            <FolderPanel
-              folder={filters.folder ?? ''}
-              onFolderChange={(folder) =>
-                handleFilterChange({ folder: folder || undefined })
-              }
-              onClose={closePanel}
-            />
-          ) : panel === 'settings' ? (
-            <SettingsPanel />
-          ) : null}
+          <FilterSidebar
+            start={SIDEBAR_VIEWS[panel]}
+            open={panelState.open}
+            filters={filters}
+            onFiltersChange={handleSheetFilters}
+          />
         </SlidePanel>
 
         <View style={styles.content}>
-          <ActiveFilterChips filters={filters} onClear={handleFilterChange} />
+          <ActiveFilterChips
+            chips={filterChips}
+            total={total}
+            isMobile={isMobile}
+            onRemove={handleRemoveChip}
+            onClearAll={handleClearAll}
+          />
 
           {/* Wraps only the grid region (not the chip bar). While the sidebar
               is open, a capture-phase responder hook closes it on any press in
@@ -608,45 +770,17 @@ export default function HomeScreen() {
               </View>
             ) : photos.length === 0 ? (
               <View style={[styles.centered, styles.centeredPadded]}>
-                <Text style={{ color: palette.textSecondary }}>
-                  No photos match your filters.
-                </Text>
-                {/* Dead end otherwise: the chip bar up top scrolls horizontally
-                  and is easy to miss, so repeat the active filters here where
-                  the user is actually looking. */}
-                {emptyStateChips.length > 0 ? (
-                  <>
-                    <View style={styles.emptyChips}>
-                      {emptyStateChips.map((chip, index) => (
-                        <FilterChip
-                          key={`${chip.label}-${index}`}
-                          chip={chip}
-                          onClear={handleFilterChange}
-                        />
-                      ))}
-                    </View>
-                    <Pressable
-                      onPress={handleResetFilters}
-                      accessibilityLabel="Clear all filters"
-                      style={({ pressed }) => [
-                        styles.clearAllButton,
-                        {
-                          backgroundColor: palette.primary,
-                          borderRadius: theme.radius.control,
-                          opacity: pressed ? 0.6 : 1,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.clearAllText,
-                          { color: palette.primaryContrast },
-                        ]}
-                      >
-                        Clear all filters
-                      </Text>
-                    </Pressable>
-                  </>
+                <AppText variant="body" tone="secondary">
+                  {searchTerm || filterCount > 0 || filters.folder
+                    ? 'No photos match your filters.'
+                    : 'No photos yet.'}
+                </AppText>
+                {filterChips.length > 0 ? (
+                  <Button
+                    label="Clear all filters"
+                    size={isMobile ? 'touch' : 'regular'}
+                    onPress={handleClearAll}
+                  />
                 ) : null}
               </View>
             ) : (
@@ -657,12 +791,29 @@ export default function HomeScreen() {
                 columnCount={columnCount}
                 sortBy={displayedSortBy}
                 collapsedSections={collapsedSections}
+                sectionCounts={sectionCounts}
                 onToggleSection={handleToggleSection}
                 onLoadMore={handleLoadMore}
                 onPhotoPress={handlePhotoPress}
                 onColumnCountChange={setColumnCount}
+                scrollTarget={scrollTarget}
+                onTopSectionChange={setTopSectionKey}
               />
             )}
+
+            {scrubSections &&
+            photos.length > 0 &&
+            (total ?? 0) > 24 &&
+            !sheetOpen &&
+            !sortOpen ? (
+              <DateScrubber
+                sections={scrubSections}
+                currentIndex={scrubIndex}
+                onJump={handleScrubJump}
+                top={TOUCH.TARGET + 8}
+                bottom={insets.bottom + BOTTOM_BAR_CLEARANCE + 12}
+              />
+            ) : null}
 
             {refreshVeil.mounted && (
               <Animated.View
@@ -677,9 +828,36 @@ export default function HomeScreen() {
               </Animated.View>
             )}
 
+            <UndoToast
+              message={sheetOpen ? null : (undo?.message ?? null)}
+              onUndo={handleUndo}
+            />
           </View>
         </View>
       </View>
+
+      {sortOpen ? (
+        <SortMenu
+          sortBy={sortBy}
+          sortOrder={sortOrder}
+          onChange={handleFilterChange}
+          onClose={() => setSortOpen(false)}
+          isMobile={isMobile}
+        />
+      ) : null}
+
+      {isMobile && sheetTransition.mounted ? (
+        <FilterSheet
+          progress={sheetTransition.progress}
+          view={sheet ?? lastSheetRef.current}
+          onViewChange={setSheet}
+          onClose={() => setSheet(null)}
+          onClear={handleClearPanel}
+          filters={filters}
+          onFiltersChange={handleSheetFilters}
+          fallbackTotal={total}
+        />
+      ) : null}
 
       <PhotoViewer
         photo={selectedPhoto}
@@ -709,28 +887,5 @@ const styles = StyleSheet.create({
   refreshVeil: {
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  resetButton: {
-    paddingHorizontal: SPACING.SMALL,
-    paddingVertical: SPACING.TINY,
-  },
-  resetText: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  emptyChips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: SPACING.TINY,
-    maxWidth: 480,
-  },
-  clearAllButton: {
-    paddingHorizontal: SPACING.MEDIUM,
-    paddingVertical: SPACING.SMALL,
-  },
-  clearAllText: {
-    fontSize: 14,
-    fontWeight: '700',
   },
 });

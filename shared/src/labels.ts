@@ -21,7 +21,7 @@ const labelEntrySchema = z.object({
   anchors: z.array(anchorSchema), // member detections pinning this label
 });
 
-export const labelsFileSchema = z.object({
+const labelsFileSchema = z.object({
   version: z.literal(1),
   people: z.array(labelEntrySchema),
   dogs: z.array(labelEntrySchema),
@@ -73,7 +73,10 @@ export function reapplyLabels(
   clusters: ClusterMembers[],
 ): Reassignment[] {
   // Index current detections by content hash for fast anchor matching.
-  const byHash = new Map<string, { clusterId: number; bbox: Anchor['bbox'] }[]>();
+  const byHash = new Map<
+    string,
+    { clusterId: number; bbox: Anchor['bbox'] }[]
+  >();
   for (const cluster of clusters) {
     for (const m of cluster.members) {
       const list = byHash.get(m.contentHash) ?? [];
@@ -102,7 +105,8 @@ export function reapplyLabels(
     for (const [clusterId, count] of votes) {
       if (!winner || count > winner.votes) winner = { clusterId, votes: count };
     }
-    if (winner) claims.push({ clusterId: winner.clusterId, entry, votes: winner.votes });
+    if (winner)
+      claims.push({ clusterId: winner.clusterId, entry, votes: winner.votes });
   }
 
   // Resolve contention: highest-vote claim wins each cluster.

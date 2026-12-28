@@ -23,8 +23,15 @@ export function imageUrl(originalPath: string): string {
   return `${getServerUrl()}/images/${normalized}`;
 }
 
+let onUnauthorized: (() => void) | null = null;
+
+/** Called whenever the server says you aren't logged in, e.g. the login expired. */
+export function setOnUnauthorized(handler: (() => void) | null): void {
+  onUnauthorized = handler;
+}
+
 export async function apiFetch(path: string, init?: RequestInit) {
-  return fetch(`${getServerUrl()}${path}`, {
+  const response = await fetch(`${getServerUrl()}${path}`, {
     ...init,
     credentials: 'include',
     headers: {
@@ -32,4 +39,6 @@ export async function apiFetch(path: string, init?: RequestInit) {
       ...init?.headers,
     },
   });
+  if (response.status === 401) onUnauthorized?.();
+  return response;
 }

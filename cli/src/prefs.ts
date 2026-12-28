@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PREFS = path.join(ROOT, '.orchestrator-prefs.json');
 
-/** Last-used wizard selections, so re-runs are quick. */
+/** Last-used answers, so re-runs are quick. */
 export interface Prefs {
   /** Pictures folder: Lightroom's exports and the original videos. */
   importDir: string;

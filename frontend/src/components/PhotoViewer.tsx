@@ -11,7 +11,6 @@ import {
 import {
   ActivityIndicator,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -38,11 +37,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { apiFetch, imageUrl, thumbnailUrl } from '../lib/api';
 import { downloadPhoto } from '../lib/download';
 import type { Photo } from '../lib/types';
+import { useEscape } from '../lib/useEscape';
+import { useMountTransition } from '../lib/useMountTransition';
 import { formatDuration, isVideo } from '../lib/video';
 import { FONT_SIZES, SPACING } from '../styles/styleConsts';
-import type { Palette } from '../styles/usePalette';
+import type { ThemeColors } from '../styles/theme';
 import { useTheme } from '../styles/useTheme';
-import { useMountTransition } from './AnimatedDialog';
+import { formatCameraName } from '../utils/format';
+import { MOBILE_BREAKPOINT } from './SlidePanel';
 import { Tooltip } from './Tooltip';
 import VideoPlayer from './VideoPlayer';
 
@@ -74,14 +76,6 @@ interface PhotoViewerProps {
   onNavigate: (direction: 'prev' | 'next') => void;
   onSelectPhoto: (photo: Photo) => void;
 }
-
-const LABEL_COLORS: Record<string, string> = {
-  Red: '#f44336',
-  Yellow: '#ffeb3b',
-  Green: '#4caf50',
-  Blue: '#2196f3',
-  Purple: '#9c27b0',
-};
 
 function formatAspectRatio(ratio: number | null | undefined): string {
   if (ratio == null) return 'N/A';
@@ -141,7 +135,7 @@ export default function PhotoViewer({
   const theme = useTheme();
   const palette = theme.colors;
   const { width } = useWindowDimensions();
-  const isMobile = width < 600;
+  const isMobile = width < MOBILE_BREAKPOINT;
   const [showMetadata, setShowMetadata] = useState(false);
   const [showNeighbors, setShowNeighbors] = useState(false);
   const [neighbors, setNeighbors] = useState<NeighborsResponse>({
@@ -232,18 +226,17 @@ export default function PhotoViewer({
     settleFromRef.current = null;
     if (from && areaWidth > 0) {
       cancelAnimation(translateX);
-      const shifted = translateX.get() + (from === 'next' ? areaWidth : -areaWidth);
+      const shifted =
+        translateX.get() + (from === 'next' ? areaWidth : -areaWidth);
       // Clamp to the track's valid range in case of extreme chaining.
       translateX.set(Math.max(-areaWidth * 2, Math.min(0, shifted)));
       isAnimating.set(true);
-      translateX.set(withTiming(
-        -areaWidth,
-        { duration: SLIDE_MS },
-        (finished) => {
+      translateX.set(
+        withTiming(-areaWidth, { duration: SLIDE_MS }, (finished) => {
           'worklet';
           if (finished) isAnimating.set(false);
-        },
-      ));
+        }),
+      );
       return;
     }
     translateX.set(-areaWidth);
@@ -389,17 +382,18 @@ export default function PhotoViewer({
     ],
   );
 
-  // Keyboard nav on web. RN doesn't have a keydown event on native.
+  useEscape(!!photo, onClose);
+
+  // Keyboard navigation.
   useEffect(() => {
-    if (Platform.OS !== 'web' || !photo) return;
+    if (!photo) return;
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-      else if (e.key === 'ArrowLeft') slideTo('prev');
+      if (e.key === 'ArrowLeft') slideTo('prev');
       else if (e.key === 'ArrowRight') slideTo('next');
     };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
-  }, [photo, onClose, slideTo]);
+  }, [photo, slideTo]);
 
   const photoRatio =
     photo?.width && photo?.height
@@ -442,10 +436,12 @@ export default function PhotoViewer({
         lastPinch.set({ scale: e.scale, x, y });
         if (!last) return;
         const previousZoom = zoom.get();
-        zoom.set(Math.max(
-          1,
-          Math.min(MAX_ZOOM, (previousZoom * e.scale) / last.scale),
-        ));
+        zoom.set(
+          Math.max(
+            1,
+            Math.min(MAX_ZOOM, (previousZoom * e.scale) / last.scale),
+          ),
+        );
         const change = zoom.get() / previousZoom;
         // Keep the point under the fingers under the fingers.
         moveTo(
@@ -526,27 +522,27 @@ export default function PhotoViewer({
             (e.translationX > threshold || velocity > 800) && !prevDisabled;
           if (!goNext && !goPrev) {
             isAnimating.set(false);
-            translateX.set(withSpring(rest, {
-              damping: 18,
-              stiffness: 220,
-            }));
+            translateX.set(
+              withSpring(rest, {
+                damping: 18,
+                stiffness: 220,
+              }),
+            );
             return;
           }
           const direction: 'prev' | 'next' = goNext ? 'next' : 'prev';
           const target = goNext ? -areaWidth * 2 : 0;
           isAnimating.set(true);
-          translateX.set(withTiming(
-            target,
-            { duration: SLIDE_MS },
-            (finished) => {
+          translateX.set(
+            withTiming(target, { duration: SLIDE_MS }, (finished) => {
               'worklet';
               if (finished) {
                 runOnJS(commitNav)(direction);
               } else {
                 isAnimating.set(false);
               }
-            },
-          ));
+            }),
+          );
         }),
     [
       areaWidth,
@@ -615,10 +611,7 @@ export default function PhotoViewer({
             {/* Image area */}
             <GestureDetector gesture={viewerGesture}>
               <View
-                style={[
-                  styles.imageArea,
-                  { backgroundColor: PHOTO_STAGE_BG },
-                ]}
+                style={[styles.imageArea, { backgroundColor: PHOTO_STAGE_BG }]}
                 onLayout={(e) => {
                   const { width: w, height: h } = e.nativeEvent.layout;
                   areaHeight.set(h);
@@ -643,26 +636,26 @@ export default function PhotoViewer({
                         {isVideo(p) && slot === 1 ? (
                           <VideoPlayer photo={p} />
                         ) : (
-                        <Image
-                          source={{
-                            uri: isVideo(p)
-                              ? thumbnailUrl(p.thumbnailPath)
-                              : imageUrl(p.originalPath),
-                          }}
-                          // The grid thumbnail is already in cache — an
-                          // instant, decode-free placeholder. (The old
-                          // full-dimension blurhash decode stalled the JS
-                          // thread for hundreds of ms per mount and never
-                          // rendered on web anyway.)
-                          placeholder={{ uri: thumbnailUrl(p.thumbnailPath) }}
-                          placeholderContentFit="contain"
-                          contentFit="contain"
-                          transition={100}
-                          // Full resolution once zoomed, so it stays sharp.
-                          allowDownscaling={!(slot === 1 && zoomed)}
-                          style={StyleSheet.absoluteFill}
-                          recyclingKey={String(p.id)}
-                        />
+                          <Image
+                            source={{
+                              uri: isVideo(p)
+                                ? thumbnailUrl(p.thumbnailPath)
+                                : imageUrl(p.originalPath),
+                            }}
+                            // The grid thumbnail is already in cache — an
+                            // instant, decode-free placeholder. (The old
+                            // full-dimension blurhash decode stalled the JS
+                            // thread for hundreds of ms per mount and never
+                            // rendered on web anyway.)
+                            placeholder={{ uri: thumbnailUrl(p.thumbnailPath) }}
+                            placeholderContentFit="contain"
+                            contentFit="contain"
+                            transition={100}
+                            // Full resolution once zoomed, so it stays sharp.
+                            allowDownscaling={!(slot === 1 && zoomed)}
+                            style={StyleSheet.absoluteFill}
+                            recyclingKey={String(p.id)}
+                          />
                         )}
                       </ZoomSlot>
                     ) : (
@@ -783,13 +776,7 @@ export default function PhotoViewer({
               disabled={downloading}
               busy={downloading}
               palette={palette}
-              title={
-                downloading
-                  ? 'Downloading…'
-                  : Platform.OS === 'web'
-                    ? 'Download original'
-                    : 'Save to Photos'
-              }
+              title={downloading ? 'Downloading…' : 'Download original'}
             />
           </View>
         </SafeAreaView>
@@ -849,7 +836,7 @@ function IconBtn({
   disabled?: boolean;
   active?: boolean;
   busy?: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   title: string;
 }) {
   const color = disabled
@@ -933,42 +920,44 @@ function NeighborsStrip({
         }
       >
         <ScrollView
-        horizontal={isMobile}
-        showsHorizontalScrollIndicator={false}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={
-          isMobile
-            ? styles.neighborsContentHorizontal
-            : styles.neighborsContentVertical
-        }
-      >
-        {photos.map((p) => {
-          const active = p.id === activeId;
-          const size = isMobile ? 56 : 64;
-          return (
-            <Pressable
-              key={p.id}
-              onPress={() => !active && onSelect(p)}
-              style={[
-                styles.neighborItem,
-                {
-                  width: size,
-                  height: size,
-                  opacity: active ? 1 : 0.75,
-                  borderColor: active ? palette.primary : 'transparent',
-                },
-              ]}
-            >
-              <Image
-                source={{ uri: thumbnailUrl(p.thumbnailPath) }}
-                placeholder={p.blurhash ? { blurhash: p.blurhash } : undefined}
-                contentFit="cover"
-                style={StyleSheet.absoluteFill}
-                recyclingKey={`neighbor-${p.id}`}
-              />
-            </Pressable>
-          );
-        })}
+          horizontal={isMobile}
+          showsHorizontalScrollIndicator={false}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={
+            isMobile
+              ? styles.neighborsContentHorizontal
+              : styles.neighborsContentVertical
+          }
+        >
+          {photos.map((p) => {
+            const active = p.id === activeId;
+            const size = isMobile ? 56 : 64;
+            return (
+              <Pressable
+                key={p.id}
+                onPress={() => !active && onSelect(p)}
+                style={[
+                  styles.neighborItem,
+                  {
+                    width: size,
+                    height: size,
+                    opacity: active ? 1 : 0.75,
+                    borderColor: active ? palette.primary : 'transparent',
+                  },
+                ]}
+              >
+                <Image
+                  source={{ uri: thumbnailUrl(p.thumbnailPath) }}
+                  placeholder={
+                    p.blurhash ? { blurhash: p.blurhash } : undefined
+                  }
+                  contentFit="cover"
+                  style={StyleSheet.absoluteFill}
+                  recyclingKey={`neighbor-${p.id}`}
+                />
+              </Pressable>
+            );
+          })}
         </ScrollView>
       </View>
     </Animated.View>
@@ -1047,9 +1036,7 @@ function MetadataPanel({
       ]}
     >
       <View
-        style={
-          isMobile ? undefined : { width: METADATA_PANEL_WIDTH, flex: 1 }
-        }
+        style={isMobile ? undefined : { width: METADATA_PANEL_WIDTH, flex: 1 }}
       >
         <ScrollView>
           <View
@@ -1058,118 +1045,59 @@ function MetadataPanel({
               contentHeight.set(e.nativeEvent.layout.height);
             }}
           >
-        <Text
-          style={[styles.filename, { color: palette.textPrimary }]}
-          numberOfLines={1}
-        >
-          {photo.filename}
-        </Text>
+            <Text
+              style={[styles.filename, { color: palette.textPrimary }]}
+              numberOfLines={1}
+            >
+              {photo.filename}
+            </Text>
 
-        {(photo.rating || (photo.label && LABEL_COLORS[photo.label])) && (
-          <View style={styles.inlineRow}>
-            {photo.rating ? (
-              <StarRating rating={photo.rating} palette={palette} />
-            ) : null}
-            {photo.label && LABEL_COLORS[photo.label] ? (
-              <LabelChip label={photo.label} />
-            ) : null}
-          </View>
-        )}
+            {photo.camera && (
+              <Text
+                style={[styles.value, { color: palette.textPrimary }]}
+                numberOfLines={1}
+              >
+                {formatCameraName(photo.camera)}
+              </Text>
+            )}
+            {photo.lens && (
+              <Text
+                style={[styles.value, { color: palette.textSecondary }]}
+                numberOfLines={1}
+              >
+                {photo.lens}
+              </Text>
+            )}
 
-        {photo.camera && (
-          <Text
-            style={[styles.value, { color: palette.textPrimary }]}
-            numberOfLines={1}
-          >
-            {photo.camera}
-          </Text>
-        )}
-        {photo.lens && (
-          <Text
-            style={[styles.value, { color: palette.textSecondary }]}
-            numberOfLines={1}
-          >
-            {photo.lens}
-          </Text>
-        )}
+            {settingsLine.length > 0 && (
+              <Text style={[styles.value, { color: palette.textPrimary }]}>
+                {settingsLine}
+              </Text>
+            )}
 
-        {settingsLine.length > 0 && (
-          <Text style={[styles.value, { color: palette.textPrimary }]}>
-            {settingsLine}
-          </Text>
-        )}
+            {detailsLine.length > 0 && (
+              <Text style={[styles.value, { color: palette.textSecondary }]}>
+                {detailsLine}
+              </Text>
+            )}
 
-        {detailsLine.length > 0 && (
-          <Text style={[styles.value, { color: palette.textSecondary }]}>
-            {detailsLine}
-          </Text>
-        )}
+            {photo.dateCaptured && (
+              <Text style={[styles.value, { color: palette.textSecondary }]}>
+                {formatDate(photo.dateCaptured)}
+              </Text>
+            )}
 
-        {photo.dateCaptured && (
-          <Text style={[styles.value, { color: palette.textSecondary }]}>
-            {formatDate(photo.dateCaptured)}
-          </Text>
-        )}
-
-        {keywords.length > 0 && (
-          <View style={styles.chipRow}>
-            {keywords.map((k, i) => (
-              <KeywordChip key={i} label={k} />
-            ))}
-          </View>
-        )}
+            {keywords.length > 0 && (
+              <View style={styles.chipRow}>
+                {keywords.map((k, i) => (
+                  <KeywordChip key={i} label={k} />
+                ))}
+              </View>
+            )}
           </View>
         </ScrollView>
       </View>
     </Animated.View>
-  );
-}
-
-function StarRating({
-  rating,
-  palette,
-}: {
-  rating: number | null | undefined;
-  palette: Palette;
-}) {
-  if (!rating) {
-    return (
-      <Text style={[styles.value, { color: palette.textPrimary }]}>N/A</Text>
-    );
-  }
-  return (
-    <View style={{ flexDirection: 'row' }}>
-      {[1, 2, 3, 4, 5].map((i) => (
-        <MaterialIcons
-          key={i}
-          name={i <= rating ? 'star' : 'star-border'}
-          size={18}
-          color={i <= rating ? palette.primary : palette.textSecondary}
-        />
-      ))}
-    </View>
-  );
-}
-
-function LabelChip({ label }: { label: string | null | undefined }) {
-  const theme = useTheme();
-  const palette = theme.colors;
-  if (!label || !LABEL_COLORS[label]) {
-    return (
-      <Text style={[styles.value, { color: palette.textPrimary }]}>N/A</Text>
-    );
-  }
-  const bg = LABEL_COLORS[label];
-  const fg = label === 'Yellow' ? '#000' : '#fff';
-  return (
-    <View
-      style={[
-        styles.chip,
-        { backgroundColor: bg, borderRadius: theme.radius.chip },
-      ]}
-    >
-      <Text style={[styles.chipText, { color: fg }]}>{label}</Text>
-    </View>
   );
 }
 
@@ -1259,11 +1187,6 @@ const styles = StyleSheet.create({
   },
   value: {
     fontSize: FONT_SIZES.SMALL,
-  },
-  inlineRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.SMALL,
   },
   chip: {
     paddingHorizontal: SPACING.SMALL,

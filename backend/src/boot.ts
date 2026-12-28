@@ -19,19 +19,14 @@ dotenv.config({
  * snapshot must already be on local disk by then.
  *
  * Pulls the `latest` slim DB from the storage backend to DATABASE_URL. To
- * publish a library update, re-ingest + publish, then restart the container.
- * If STORAGE_URL is unset (local dev), the existing DATABASE_URL is used as-is.
+ * publish a library update, run ./ingest-and-sync, which publishes it and runs this.
  */
 async function main() {
   const storageUrl = process.env.STORAGE_URL;
   const dbPath = process.env.DATABASE_URL;
 
-  if (!storageUrl) {
-    console.log('boot: STORAGE_URL unset — using DATABASE_URL as-is.');
-    return;
-  }
-  if (!dbPath) {
-    console.error('boot: DATABASE_URL is required to pull the read-only DB.');
+  if (!storageUrl || !dbPath) {
+    console.error('boot: STORAGE_URL and DATABASE_URL are both required.');
     process.exit(1);
   }
 

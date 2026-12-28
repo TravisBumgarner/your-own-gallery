@@ -1,4 +1,5 @@
 import type { Photo } from '../lib/types';
+import { formatCameraName } from './format';
 
 export interface PhotoSection {
   key: string;
@@ -44,6 +45,7 @@ function getGroupLabel(key: string, sortBy: string): string {
       return `${monthName} ${year}`;
     }
     case 'camera':
+      return formatCameraName(key);
     case 'filename':
     default:
       return key;

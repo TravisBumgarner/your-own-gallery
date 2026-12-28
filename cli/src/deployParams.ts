@@ -9,7 +9,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 /** Private keys in ~/.ssh, offered as a pick-list (a private key is a file with
  * a matching .pub). The first option is "default" — let ssh use its agent /
  * ~/.ssh/config / default identities. */
-export function listSshKeys(): { label: string; value: string }[] {
+function listSshKeys(): { label: string; value: string }[] {
   const dir = path.join(os.homedir(), '.ssh');
   const opts = [{ label: 'Default (ssh agent / ~/.ssh/config)', value: '' }];
   try {
@@ -27,9 +27,9 @@ export function listSshKeys(): { label: string; value: string }[] {
 
 /** Actually try to SSH in (key auth only, like publishing will). With `keyFile`
  * set, uses that identity (`ssh -i`) — so a non-default NFSN key is honored.
- * Resolves null on success, or an actionable message — the wizard verifies
+ * Resolves null on success, or an actionable message — the app verifies
  * access itself instead of telling the user to go test by hand. */
-export function checkSshHost(
+function checkSshHost(
   host: string,
   keyFile?: string,
 ): Promise<string | null> {

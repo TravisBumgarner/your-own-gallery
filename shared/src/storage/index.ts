@@ -1,10 +1,10 @@
 /**
  * Pluggable storage backend shared by ingestion (write side) and serving
- * (read side). Ingestion publishes images, thumbnails, labels.json, the fat
- * ingestion DB, and the slim read-only DB here; serving reads them back.
+ * (read side). Publishing puts labels.json, the full
+ * ingestion DB and the slim read-only DB here; serving reads the slim one back.
+ * Photos and videos go to Cloudflare R2 instead (offline-processing/src/media.ts).
  *
- * One implementation: a local directory (file://). The gallery serves
- * everything from one host's disk.
+ * One implementation: a local directory (file://).
  */
 export interface StorageBackend {
   /** Write raw bytes at `key` (creating any parent prefixes). */
@@ -25,8 +25,6 @@ export interface StorageBackend {
 
 /** Canonical key layout in the backend. Both halves agree on these. */
 export const KEYS = {
-  image: (originalPath: string) => `images/${originalPath}`,
-  thumbnail: (thumbnailPath: string) => thumbnailPath, // already "thumbnails/.."
   labels: () => 'labels.json',
   /** The fat ingestion DB (with embeddings) — the durable artifact a fresh
    * machine pulls to rebuild without re-running the vision models. */

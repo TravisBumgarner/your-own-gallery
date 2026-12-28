@@ -123,13 +123,6 @@ async function main() {
 
   // 1. Ensure the server is reachable.
   let installed = await tags(host, key);
-  if (installed !== null && isLocal(host) && numParallel) {
-    // Env only takes effect at launch, and this Ollama is already up — so its
-    // parallelism is whatever it was started with, not necessarily this value.
-    console.log(
-      `Ollama is already running — OLLAMA_NUM_PARALLEL=${numParallel} only applies when it's (re)started. Quit Ollama and re-run to apply it.`,
-    );
-  }
   if (installed === null) {
     if (!isLocal(host)) {
       die(

@@ -1,6 +1,6 @@
 import {
-  createElement,
   type CSSProperties,
+  createElement,
   type ReactNode,
   useCallback,
   useEffect,
@@ -8,7 +8,6 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Platform } from 'react-native';
 
 import { useTheme } from '../styles/useTheme';
 
@@ -23,37 +22,18 @@ interface TooltipProps {
 
 const DEFAULT_DELAY_MS = 150;
 
-export function Tooltip({
-  title,
-  children,
-  delayMs = DEFAULT_DELAY_MS,
-  style,
-}: TooltipProps) {
-  if (Platform.OS !== 'web') return <>{children}</>;
-  return (
-    <TooltipWeb title={title} delayMs={delayMs} style={style}>
-      {children}
-    </TooltipWeb>
-  );
-}
-
 interface Coords {
   top: number;
   left: number;
   placement: 'above' | 'below';
 }
 
-function TooltipWeb({
+export function Tooltip({
   title,
   children,
-  delayMs,
+  delayMs = DEFAULT_DELAY_MS,
   style,
-}: {
-  title: string;
-  children: ReactNode;
-  delayMs: number;
-  style?: CSSProperties;
-}) {
+}: TooltipProps) {
   const triggerRef = useRef<HTMLDivElement | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [coords, setCoords] = useState<Coords | null>(null);
@@ -103,7 +83,12 @@ function TooltipWeb({
       style: wrapperStyle,
     },
     children,
-    coords ? createPortal(<TooltipPopup title={title} coords={coords} />, document.body) : null,
+    coords
+      ? createPortal(
+          <TooltipPopup title={title} coords={coords} />,
+          document.body,
+        )
+      : null,
   );
 }
 
@@ -132,7 +117,6 @@ function TooltipPopup({ title, coords }: { title: string; coords: Coords }) {
     // tip stands out against any theme, light or dark, without extra chrome.
     background: theme.colors.textPrimary,
     color: theme.colors.background,
-    borderRadius: Math.min(theme.radius.control, 8),
     boxShadow: '0px 2px 8px rgba(0, 0, 0, 0.3)',
     fontSize: 11,
     lineHeight: '14px',

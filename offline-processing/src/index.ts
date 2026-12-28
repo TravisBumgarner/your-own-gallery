@@ -9,7 +9,6 @@ import { hashFile } from '@/hash.js';
 import type { PhotoRecord } from '@/process.js';
 import { processImage, processVideo } from '@/process.js';
 import { fmtDuration, note, status, summary } from '@/progress.js';
-import { confirm } from '@/prompt.js';
 import { isVideoFile, scanDirectory } from '@/scan.js';
 import { settings } from '@/settings.js';
 import { FFMPEG_MISSING, hasFfmpeg } from '@/video.js';
@@ -32,21 +31,10 @@ async function main() {
   const outputDir = path.join(localImageRoot, 'images');
   const thumbnailDir = path.join(localImageRoot, 'thumbnails');
 
-  const dryRun = config.DRY_RUN === 'true';
-  const fileTransferMode = config.FILE_TRANSFER_MODE;
-
   console.log('--- Photo Ingestion ---\n');
-  console.log(`  Transfer: ${fileTransferMode}`);
-  console.log(`  Dry run:  ${dryRun}`);
   console.log(`  Source:   ${sourceDir}`);
   console.log(`  Output:   ${outputDir}`);
   console.log();
-
-  const ok = await confirm('Proceed with ingestion?');
-  if (!ok) {
-    console.log('Aborted.');
-    process.exit(0);
-  }
 
   // Create output + staging directories (staging may not exist yet on a fresh
   // checkout — manual ingestion drops photos into it).
@@ -56,10 +44,7 @@ async function main() {
 
   // Scan for photos and videos
   console.log('\nScanning for photos and videos...');
-  // Start over re-ingests the archived originals too (the library is the source
-  // of truth for a rebuild); normal runs skip the archive.
-  const includeArchive = process.env.INGEST_INCLUDE_ARCHIVE === '1';
-  const allPaths = await scanDirectory(sourceDir, includeArchive);
+  const allPaths = await scanDirectory(sourceDir);
   const imagePaths = allPaths.filter((p) => !isVideoFile(p));
   const videoPaths = allPaths.filter(isVideoFile);
   console.log(
@@ -75,12 +60,6 @@ async function main() {
 
   if (allPaths.length === 0) {
     console.log(`Nothing found in staging (${sourceDir}).`);
-  } else if (dryRun) {
-    console.log('Files that would be processed:\n');
-    for (const file of allPaths) {
-      console.log(`  ${file}`);
-    }
-    console.log(`\nTotal: ${allPaths.length} files`);
   } else {
     // Process images in parallel batches
     let processed = 0;
@@ -105,7 +84,6 @@ async function main() {
             sourceDir,
             outputDir,
             thumbnailDir,
-            fileTransferMode,
             knownHashes,
           ),
         ),
@@ -144,7 +122,6 @@ async function main() {
       sourceDir,
       outputDir,
       thumbnailDir,
-      fileTransferMode,
       knownHashes,
     });
     processed += videos.processed;
@@ -233,7 +210,6 @@ async function ingestVideos(
     sourceDir: string;
     outputDir: string;
     thumbnailDir: string;
-    fileTransferMode: 'copy' | 'cut';
     knownHashes: Set<string>;
   },
 ): Promise<{ processed: number; skipped: number; failed: number }> {
@@ -251,7 +227,6 @@ async function ingestVideos(
         opts.sourceDir,
         opts.outputDir,
         opts.thumbnailDir,
-        opts.fileTransferMode,
         opts.knownHashes,
         (done) => status(`${position} · ${Math.round(done * 100)}%`),
       );
@@ -270,7 +245,9 @@ async function ingestVideos(
     } catch (err) {
       counts.failed++;
       console.error(`  Failed: ${name} - ${err}`);
-      note(`Couldn’t convert ${name} — it’s not in the gallery.`);
+      note(
+        `Couldn’t convert ${name} — it’s not in the gallery. To try again, import videos since its date or earlier.`,
+      );
     }
   }
 

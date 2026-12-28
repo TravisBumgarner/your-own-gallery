@@ -126,8 +126,8 @@ app.use(requireAuth);
 
 // Serve static files (protected) with immutable caching.
 // CORP override: helmet's default `same-origin` blocks embedding from other origins
-// (e.g. the frontend dev server on a different port). These are public media URLs,
-// so `cross-origin` is appropriate.
+// (e.g. the frontend dev server on a different port). A login is
+// still needed to load them.
 const staticCacheOptions = { maxAge: '1y', immutable: true };
 const allowCrossOriginEmbed = (
   _req: express.Request,
@@ -141,16 +141,16 @@ const allowCrossOriginEmbed = (
 // Media. The frontend always loads `${api}/images/<file>` and
 // `${api}/thumbnails/<file>`; with R2 those send it on to a temporary link,
 // otherwise they're served from the file:// storage dir.
-const mediaRoot = config.STORAGE_URL?.startsWith('file://')
-  ? config.STORAGE_URL.slice('file://'.length)
-  : path.join(__dirname, '../public'); // legacy local layout
+const mediaRoot = config.STORAGE_URL.slice('file://'.length);
 
 for (const dir of ['images', 'thumbnails']) {
   if (r2) {
     app.get(`/${dir}/*`, (req, res) => {
       // Shorter than the link lasts, so a remembered one still works.
       res.setHeader('Cache-Control', 'private, max-age=3600');
-      res.redirect(viewUrl(r2, `${dir}/${(req.params as Record<string, string>)[0]}`));
+      res.redirect(
+        viewUrl(r2, `${dir}/${(req.params as Record<string, string>)[0]}`),
+      );
     });
     continue;
   }
@@ -169,12 +169,16 @@ app.use('/api', dogsRouter);
 // Deploys and photo publishes touch this file once everything is in place. Exit
 // so the NFSN daemon relaunches us on the new release (we can't be signalled over
 // SSH — daemons run outside the SSH environment).
-watchFile(path.join(__dirname, '../restart.txt'), { interval: 5000 }, (now, before) => {
-  // Also called once at startup if the file doesn't exist yet.
-  if (now.mtimeMs === before.mtimeMs) return;
-  console.log('restart.txt changed — exiting to pick up the new release');
-  process.exit(0);
-});
+watchFile(
+  path.join(__dirname, '../restart.txt'),
+  { interval: 5000 },
+  (now, before) => {
+    // Also called once at startup if the file doesn't exist yet.
+    if (now.mtimeMs === before.mtimeMs) return;
+    console.log('restart.txt changed — exiting to pick up the new release');
+    process.exit(0);
+  },
+);
 
 // Start server
 app.listen(PORT, () => {

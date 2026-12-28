@@ -4,10 +4,10 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-# Native pipeline deps (sharp/sqlite/onnx/exiftool) + the Ink orchestrator.
-# NOT frontend (expo/skia) — that's only needed to build the web UI, which
+# Native pipeline deps (sharp/sqlite/onnx/exiftool) + the Ink app.
+# NOT frontend (expo) — that's only needed to build the web UI, which
 # ships prebuilt. Docker is NOT required here; only faces/dogs need it, and
-# the orchestrator brings that container up on demand.
+# this brings that container up on demand.
 # Install deps on first run AND whenever they change, so `./ingest-and-sync` is
 # the only command you ever run (clone → run; pull → run). We stamp a hash of
 # package-lock.json after installing; a missing node_modules marker or a changed

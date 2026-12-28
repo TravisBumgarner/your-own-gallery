@@ -1,7 +1,7 @@
 # Deploying
 
-The site runs on NearlyFreeSpeech as one Node app that serves the web UI, the
-API. The photos and videos live in a private Cloudflare R2 bucket; signed-in
+The site runs on NearlyFreeSpeech as one Node app that serves the web UI and
+the API. The photos and videos live in a private Cloudflare R2 bucket; signed-in
 visitors get temporary links to them.
 
 - **App (code)** — merge to `main`. GitHub Actions
@@ -61,7 +61,6 @@ STORAGE_URL=file:///home/protected/data/out
 MODEL_CACHE_DIR=/home/protected/data/models/bge-small-en-v1.5
 APP_PASSWORD=…
 SESSION_SECRET=…
-CORS_ORIGIN=https://your-site.nfshost.com
 R2_ACCOUNT_ID=…
 R2_BUCKET=photo-gallery
 R2_READ_KEY_ID=…

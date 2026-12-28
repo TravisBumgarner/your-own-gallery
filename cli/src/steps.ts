@@ -137,7 +137,7 @@ export function checkSteps(): Step[] {
       '--check',
       '--current',
     ]),
-    task('check-storage', 'Check storage'),
+    task('check-storage', 'Check the gallery folder'),
     preflightModelStep(),
     visionServerStep(),
     task('check-models', 'Test tagging and detection'),
@@ -174,9 +174,7 @@ export function publishStep(): Step {
 }
 
 /** Push images + thumbnails to the storage backend. Runs after publish (which
- * handles the DB + labels). A near no-op when STORAGE_URL is collocated with
- * DESTINATION_DIRECTORY, but the only thing that gets media to a remote store —
- * without it, a non-collocated gallery 404s every photo. */
+ * handles the DB + labels): without it the site has no photos to show. */
 export function syncMediaStep(): Step {
   return task('upload-media', 'Upload photos and videos');
 }

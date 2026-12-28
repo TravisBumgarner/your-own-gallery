@@ -15,14 +15,11 @@
     "detect-dogs": "tsx src/detect-dogs.ts",
     "cluster-dogs": "tsx src/cluster-dogs.ts",
     "migrate": "tsx src/migrate.ts",
-    "check-migrations": "tsx src/check-migrations.ts",
     "check-models": "tsx src/check-models.ts",
     "check-storage": "tsx src/check-storage.ts",
-    "clear-local-db": "tsx src/clear-local-db.ts",
     "restore": "tsx src/restore.ts",
     "reapply-labels": "tsx src/reapply-labels.ts",
     "publish": "tsx src/publish.ts",
-    "media": "tsx src/media.ts",
     "upload-media": "tsx src/media.ts push"
   },
   "dependencies": {
@@ -41,6 +38,7 @@
     "@types/node": "^24.0.0",
     "better-sqlite3": "^12.11.1",
     "tsx": "^4.7.0",
-    "typescript": "^5.3.3"
+    "typescript": "^5.3.3",
+    "vitest": "^4.0.18"
   }
 }

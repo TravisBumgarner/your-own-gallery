@@ -10,7 +10,7 @@ import { z } from 'zod';
 // partial: any key you omit falls back to the default below, so a missing file
 // reproduces the original hard-coded behavior exactly.
 //
-// Override the file location with OP_CONFIG_PATH (the Docker image sets this).
+// Override the file location with OP_CONFIG_PATH.
 
 export const DEFAULT_TAG_PROMPT = `Generate search tags for this image. Output 15-20 comma-separated tags covering:
 - Concrete subjects (people, objects, animals)

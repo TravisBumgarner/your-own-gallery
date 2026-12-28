@@ -1,4 +1,4 @@
-# Auth gateway for the remote model servers (started by `./oi --server`).
+# Auth gateway for the remote model servers (started by `./model-server`).
 #
 # One plain-HTTP listener on :8443 fronts BOTH model servers so only this single,
 # token-protected port is exposed on the LAN:

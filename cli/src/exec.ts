@@ -53,8 +53,6 @@ export function runStep(spec: Spec, onLine: (line: string) => void): Promise<num
       cwd: spec.cwd,
       env: spec.env ? { ...process.env, ...spec.env } : process.env,
     });
-    // Auto-confirm the ingest "Proceed? (y/n)" prompt; no-op for other tasks.
-    child.stdin?.write('y\n');
     child.stdin?.end();
     const handle = (buf: Buffer) => {
       for (const line of buf.toString().split('\n')) {

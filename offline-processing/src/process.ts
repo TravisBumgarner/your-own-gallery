@@ -45,7 +45,10 @@ export interface PhotoRecord {
   duration: number | null;
 }
 
-export function generateUUID(relativePath: string, dateCaptured: Date | null): string {
+export function generateUUID(
+  relativePath: string,
+  dateCaptured: Date | null,
+): string {
   const dateStr = dateCaptured ? dateCaptured.toISOString() : 'no-date';
   const uniqueString = `${relativePath}-${dateStr}`;
   return createHash('sha256')
@@ -54,24 +57,46 @@ export function generateUUID(relativePath: string, dateCaptured: Date | null): s
     .substring(0, 32);
 }
 
-/** Returns null when the photo is already in the gallery. */
+/** Returns null when the photo is already in the gallery, or another copy of it
+ * came earlier in this import. Adds the photo to `knownHashes`. */
 export async function processImage(
   imagePath: string,
   sourceDir: string,
   outputDir: string,
   thumbnailDir: string,
-  fileTransferMode: 'copy' | 'cut',
-  knownHashes: ReadonlySet<string>,
+  knownHashes: Set<string>,
 ): Promise<PhotoRecord | null> {
-  const filename = path.basename(imagePath);
-
   // Content hash of the source bytes — the stable anchor for reattaching labels
   // across re-clustering (see shared/labels.ts).
   const contentHash = await hashFile(imagePath);
 
   // This exact file is already in the gallery, whatever its name or folder.
   if (knownHashes.has(contentHash)) return null;
+  // Added before the slow work: photos run several at a time, so a second copy
+  // may be checked before this one is done.
+  knownHashes.add(contentHash);
+  try {
+    return await storeImage(
+      imagePath,
+      sourceDir,
+      outputDir,
+      thumbnailDir,
+      contentHash,
+    );
+  } catch (err) {
+    knownHashes.delete(contentHash);
+    throw err;
+  }
+}
 
+async function storeImage(
+  imagePath: string,
+  sourceDir: string,
+  outputDir: string,
+  thumbnailDir: string,
+  contentHash: string,
+): Promise<PhotoRecord> {
+  const filename = path.basename(imagePath);
   const imageMetadata = await sharp(imagePath).metadata();
   const { width = 0, height = 0, size = 0, format } = imageMetadata;
 
@@ -104,9 +129,6 @@ export async function processImage(
   // Transfer original to output with hash-based name (optionally downscaled
   // per images.full.maxDimension). Returns new metadata only when re-encoded.
   const transferred = await transferFullImage(imagePath, outputImagePath);
-  if (fileTransferMode === 'cut') {
-    await fs.unlink(imagePath);
-  }
   const outWidth = transferred?.width ?? width;
   const outHeight = transferred?.height ?? height;
   const outSize = transferred?.size ?? size;
@@ -145,7 +167,6 @@ export async function processVideo(
   sourceDir: string,
   outputDir: string,
   thumbnailDir: string,
-  fileTransferMode: 'copy' | 'cut',
   knownHashes: ReadonlySet<string>,
   onProgress: (fraction: number) => void,
 ): Promise<PhotoRecord | null> {
@@ -177,7 +198,6 @@ export async function processVideo(
     const blurhash = await generateBlurhash(frame);
 
     await fs.copyFile(converted, path.join(outputDir, videoFilename));
-    if (fileTransferMode === 'cut') await fs.unlink(videoPath);
 
     const tags = deriveTagsFromPath(videoPath, sourceDir);
     return {

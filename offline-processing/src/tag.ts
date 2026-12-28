@@ -1,9 +1,9 @@
 import path from 'node:path';
 import { inArray, isNull, sql } from 'drizzle-orm';
-import sharp from 'sharp';
 import { createDb } from 'shared/db';
 import { photos } from 'shared/db/schema';
 import { WasmEmbedder } from 'shared/embed';
+import sharp from 'sharp';
 import { imagesDir, loadConfig, modelCacheDir } from '@/config.js';
 import { fmtDuration, status, summary } from '@/progress.js';
 import { settings } from '@/settings.js';
@@ -273,7 +273,8 @@ async function videoStrip(filePath: string, duration: number) {
   const { width, height } = frames[0].info;
   const tall = height > width;
   const gap = 8;
-  const whole = (size: number) => size * frames.length + gap * (frames.length - 1);
+  const whole = (size: number) =>
+    size * frames.length + gap * (frames.length - 1);
   return sharp({
     create: {
       width: tall ? whole(width) : width,
@@ -302,7 +303,7 @@ async function main() {
   const apiKey = config.MODEL_SERVER_API_KEY;
   if (!rawModelHost || !configuredModel) {
     console.error(
-      'MODEL_SERVER_HOST and MODEL_SERVER_MODEL must be set in .cli-cache (see README "Model Server").',
+      'MODEL_SERVER_HOST and MODEL_SERVER_MODEL must be set in .cli-cache — run ./ingest-and-sync to set them.',
     );
     process.exit(1);
   }
@@ -359,7 +360,9 @@ async function main() {
     ? Array.from(
         { length: PREVIEW_COUNT },
         (_, i) =>
-          allUntagged[Math.floor(((i + 0.5) * allUntagged.length) / PREVIEW_COUNT)],
+          allUntagged[
+            Math.floor(((i + 0.5) * allUntagged.length) / PREVIEW_COUNT)
+          ],
       )
     : allUntagged;
   const previews: (Preview & { uuid: string })[] = [];
@@ -549,9 +552,7 @@ async function main() {
       console.error(
         "  'signal: killed' usually means the model was OOM-killed. Use a smaller",
       );
-      console.error(
-        '  MODEL_SERVER_MODEL, or give Docker / the host machine more memory.',
-      );
+      console.error('  MODEL_SERVER_MODEL, or a computer with more memory.');
       process.exit(1);
     }
   }
@@ -568,7 +569,7 @@ async function main() {
     } tagged, ${remainingUntagged} untagged).`,
   );
 
-  // Don't exit 0 if anything failed — otherwise the caller (oi) treats a fully
+  // Don't exit 0 if anything failed — otherwise ./ingest-and-sync treats a fully
   // failed run as success and the pipeline keeps going.
   if (failed > 0) {
     console.error(`\n${failed} image(s) failed to tag — exiting non-zero.`);

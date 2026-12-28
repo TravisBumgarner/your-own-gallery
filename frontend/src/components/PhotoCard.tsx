@@ -7,6 +7,7 @@ import { thumbnailUrl } from '../lib/api';
 import type { Photo } from '../lib/types';
 import { formatDuration, isVideo } from '../lib/video';
 import { FONT_SIZES } from '../styles/styleConsts';
+import { thumbnailPosition } from '../utils/thumbnailFocus';
 
 interface PhotoCardProps {
   photo: Photo;
@@ -14,7 +15,11 @@ interface PhotoCardProps {
   onPress: (photo: Photo) => void;
 }
 
-const PhotoCard = memo(function PhotoCard({ photo, size, onPress }: PhotoCardProps) {
+const PhotoCard = memo(function PhotoCard({
+  photo,
+  size,
+  onPress,
+}: PhotoCardProps) {
   const uri = thumbnailUrl(photo.thumbnailPath);
   return (
     <Pressable
@@ -28,6 +33,7 @@ const PhotoCard = memo(function PhotoCard({ photo, size, onPress }: PhotoCardPro
         placeholder={photo.blurhash ? { blurhash: photo.blurhash } : undefined}
         placeholderContentFit="cover"
         contentFit="cover"
+        contentPosition={thumbnailPosition(photo)}
         transition={150}
         style={StyleSheet.absoluteFill}
         recyclingKey={String(photo.id)}
