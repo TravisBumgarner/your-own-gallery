@@ -1,12 +1,9 @@
 # frontend
 
-Expo (React Native) client for the Your Own Gallery app — runs on iOS, Android, and web.
+The Your Own Gallery website, built with Expo (React Native for web). On an
+iPhone, open the site in Safari and use Share → Add to Home Screen.
 
 ## Develop
 
-```bash
-npm install
-npm start        # Expo dev server (press i / a / w for iOS / Android / web)
-```
-
-Other scripts: `npm run ios`, `npm run android`, `npm run web`, `npm run lint`.
+From the repo root, `npm run dev:web` starts the backend and this app at
+http://localhost:8081. Run the tests here with `npm test`.

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
+import { joinList, splitList } from 'shared/list';
 
 import type { PhotoFilters } from '../lib/types';
 import { SPACING } from '../styles/styleConsts';
@@ -7,11 +8,9 @@ import { useTheme } from '../styles/useTheme';
 import {
   formatApertureRange,
   formatCameraName,
-  formatDay,
   formatDayRange,
   formatFocalLengthRange,
   formatIsoRange,
-  formatMonth,
   formatPhotoCount,
 } from '../utils/format';
 import Collapsible from './Collapsible';
@@ -26,18 +25,12 @@ export interface ChipDescriptor {
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-function splitList(value: string | undefined): string[] {
-  return value ? value.split(',').filter(Boolean) : [];
-}
-
 function removeFromList(
   current: string | undefined,
   value: string,
 ): string | undefined {
   return (
-    splitList(current)
-      .filter((v) => v !== value)
-      .join(',') || undefined
+    joinList(splitList(current).filter((v) => v !== value)) || undefined
   );
 }
 
@@ -104,20 +97,6 @@ export function describeFilters(filters: PhotoFilters): ChipDescriptor[] {
       label: formatDayRange(filters.startDate, filters.endDate),
       icon: 'event',
       clear: { startDate: undefined, endDate: undefined },
-    });
-  }
-  for (const value of splitList(filters.selectedMonths)) {
-    chips.push({
-      label: formatMonth(value),
-      icon: 'event',
-      clear: { selectedMonths: removeFromList(filters.selectedMonths, value) },
-    });
-  }
-  for (const value of splitList(filters.selectedDates)) {
-    chips.push({
-      label: formatDay(value),
-      icon: 'event',
-      clear: { selectedDates: removeFromList(filters.selectedDates, value) },
     });
   }
   if (filters.mediaType) {

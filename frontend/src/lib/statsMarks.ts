@@ -1,3 +1,4 @@
+import { joinList } from 'shared/list';
 import type { StatsFilters, StatsResponse } from 'shared/types';
 
 import { monthRange, parseDay, toDay, yearRange } from '../utils/calendar';
@@ -165,10 +166,10 @@ export function monthGrid(
   photosOverTime: StatsResponse['photosOverTime'],
   today: string,
 ): MarkRow[] {
-  const counts = new Map(photosOverTime.map((m) => [m.month, m.count]));
-  const years = photosOverTime
-    .map((m) => Number(m.month.slice(0, 4)))
-    .filter((year) => year <= Number(today.slice(0, 4)));
+  // Later months are camera-clock mistakes; see timeline.
+  const past = photosOverTime.filter((m) => m.month <= today.slice(0, 7));
+  const counts = new Map(past.map((m) => [m.month, m.count]));
+  const years = past.map((m) => Number(m.month.slice(0, 4)));
   if (years.length === 0) return [];
   return range(Math.min(...years), Math.max(...years))
     .reverse()
@@ -184,9 +185,9 @@ export function monthGrid(
 
 // ── Gear ────────────────────────────────────────────────────────────────────
 
-/** Filters send names as a comma-separated list, so a name can't hold one. */
-const nameFilter = (key: 'camera' | 'lens', name: string) =>
-  name.includes(',') ? undefined : { [key]: name };
+const nameFilter = (key: 'camera' | 'lens', name: string) => ({
+  [key]: joinList([name]),
+});
 
 export const cameraMarks = (
   cameras: StatsResponse['cameraDistribution'],
@@ -215,12 +216,11 @@ export function cameraYearGrid(
   limit: number,
 ): MarkRow[] {
   const byCamera = new Map<string, Map<number, number>>();
-  const thisYear = Number(today.slice(0, 4));
   let first = Number.POSITIVE_INFINITY;
   let last = 0;
   for (const { month, camera, count } of usage) {
+    if (month > today.slice(0, 7)) continue;
     const year = Number(month.slice(0, 4));
-    if (year > thisYear) continue;
     first = Math.min(first, year);
     last = Math.max(last, year);
     const years = byCamera.get(camera) ?? new Map<number, number>();
@@ -244,7 +244,7 @@ export function cameraYearGrid(
           label: String(year),
           title: `${name}, ${year}`,
           count: years.get(year) ?? 0,
-          filter: filter && { ...filter, ...dates(yearRange(year)) },
+          filter: { ...filter, ...dates(yearRange(year)) },
         })),
       };
     });

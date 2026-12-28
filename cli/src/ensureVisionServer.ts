@@ -45,22 +45,9 @@ function visionState(): { running: boolean; log: string } {
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Best-effort launch of Docker per platform (still need to poll until up). */
+/** Best-effort launch of Docker (still need to poll until up). */
 function tryStartDocker(): void {
-  if (process.platform === 'darwin') {
-    spawnSync('open', ['-a', 'Docker'], { stdio: 'ignore' });
-  } else if (process.platform === 'win32') {
-    spawnSync('cmd', ['/c', 'start', '', 'Docker Desktop'], { stdio: 'ignore' });
-  } else {
-    // Linux: Docker Desktop, then the engine service (may need privileges).
-    if (
-      spawnSync('systemctl', ['--user', 'start', 'docker-desktop'], {
-        stdio: 'ignore',
-      }).status !== 0
-    ) {
-      spawnSync('systemctl', ['start', 'docker'], { stdio: 'ignore' });
-    }
-  }
+  spawnSync('open', ['-a', 'Docker'], { stdio: 'ignore' });
 }
 
 async function main() {

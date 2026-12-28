@@ -20,6 +20,7 @@ import { useTheme } from '../styles/useTheme';
 import { groupPhotosBySort } from '../utils/groupPhotos';
 import { BOTTOM_BAR_CLEARANCE } from './BottomBar';
 import PhotoCard from './PhotoCard';
+import { MOBILE_BREAKPOINT } from './SlidePanel';
 import { Tooltip } from './Tooltip';
 import { AppText } from './ui';
 
@@ -39,11 +40,6 @@ interface PhotoGridProps {
   onLoadMore: () => void;
   onPhotoPress: (photo: Photo) => void;
   onColumnCountChange?: (count: number) => void;
-  /**
-   * Extra space to leave under the last row, on top of the bottom bar's,
-   * e.g. the height of a sheet open over the grid.
-   */
-  bottomInset?: number;
   /**
    * Scroll so this section's header is at the top. Change `nonce` to scroll
    * again to the same section. Waits for the section to be loaded.
@@ -137,7 +133,6 @@ function PhotoGrid({
   onLoadMore,
   onPhotoPress,
   onColumnCountChange,
-  bottomInset = 0,
   scrollTarget = null,
   onTopSectionChange,
 }: PhotoGridProps) {
@@ -146,7 +141,7 @@ function PhotoGrid({
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const cellSize = Math.floor(width / columnCount);
-  const isMobile = width < 600;
+  const isMobile = width < MOBILE_BREAKPOINT;
 
   const listRef = useRef<FlatList<Row>>(null);
 
@@ -394,7 +389,7 @@ function PhotoGrid({
       style={{ flex: 1, backgroundColor: palette.background }}
       // Room for the floating bar, so it never covers the last row.
       contentContainerStyle={{
-        paddingBottom: insets.bottom + BOTTOM_BAR_CLEARANCE + bottomInset,
+        paddingBottom: insets.bottom + BOTTOM_BAR_CLEARANCE,
       }}
       ListFooterComponent={
         loading ? (

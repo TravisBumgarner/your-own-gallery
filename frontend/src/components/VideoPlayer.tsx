@@ -1,17 +1,23 @@
-import { Image } from 'expo-image';
-import { StyleSheet } from 'react-native';
-
-import { thumbnailUrl } from '../lib/api';
+import { imageUrl, thumbnailUrl } from '../lib/api';
 import type { Photo } from '../lib/types';
 
-/** Native builds only show the thumbnail; the gallery is used as a web app,
- * which resolves VideoPlayer.web.tsx instead. */
+/** The browser's own player: play, scrub, volume and full screen. */
 export default function VideoPlayer({ photo }: { photo: Photo }) {
   return (
-    <Image
-      source={{ uri: thumbnailUrl(photo.thumbnailPath) }}
-      contentFit="contain"
-      style={StyleSheet.absoluteFill}
+    <video
+      src={imageUrl(photo.originalPath)}
+      poster={thumbnailUrl(photo.thumbnailPath)}
+      controls
+      // Without this, iPhones jump to full screen on play.
+      playsInline
+      preload="metadata"
+      style={{
+        position: 'absolute',
+        inset: 0,
+        width: '100%',
+        height: '100%',
+        objectFit: 'contain',
+      }}
     />
   );
 }

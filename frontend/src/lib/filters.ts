@@ -1,3 +1,11 @@
+import { joinList, splitList } from 'shared/list';
+import {
+  ASPECT_RATIO_OPTIONS,
+  ORIENTATION_OPTIONS,
+  type Orientation,
+} from 'shared/types';
+
+import { daysInMonth, parseDay } from '../utils/calendar';
 import type { PhotoFilters } from './types';
 
 /**
@@ -6,14 +14,21 @@ import type { PhotoFilters } from './types';
  * tested on its own; lib/filterStore.ts holds the live value.
  */
 
-export const SORT_FIELDS = [
-  'dateCaptured',
-  'createdAt',
-  'filename',
-  'iso',
-  'aperture',
-  'camera',
+/** What photos can be sorted by, in menu order. */
+export const SORT_OPTIONS = [
+  { value: 'dateCaptured', label: 'Date taken' },
+  { value: 'createdAt', label: 'Date added' },
+  { value: 'filename', label: 'File name' },
+  { value: 'iso', label: 'ISO' },
+  { value: 'aperture', label: 'Aperture' },
+  { value: 'camera', label: 'Camera' },
 ] as const;
+
+export const ORIENTATION_LABELS: Record<Orientation, string> = {
+  landscape: 'Landscape',
+  portrait: 'Portrait',
+  square: 'Square',
+};
 
 export const DEFAULT_FILTERS: PhotoFilters = {
   sortBy: 'dateCaptured',
@@ -21,9 +36,9 @@ export const DEFAULT_FILTERS: PhotoFilters = {
 };
 
 /** Pick several; a photo must match every one (Alice AND Ben). */
-export const ALL_MATCH_KEYS = ['people', 'dogs', 'keyword'] as const;
+const ALL_MATCH_KEYS = ['people', 'dogs', 'keyword'] as const;
 /** Pick several; a photo may match any one (Nikon OR Canon). */
-export const ANY_MATCH_KEYS = ['camera', 'lens'] as const;
+const ANY_MATCH_KEYS = ['camera', 'lens'] as const;
 const LIST_KEYS = [...ALL_MATCH_KEYS, ...ANY_MATCH_KEYS] as const;
 export type ListFilterKey = (typeof LIST_KEYS)[number];
 
@@ -35,8 +50,6 @@ const TEXT_KEYS = [
   'folder',
   'startDate',
   'endDate',
-  'selectedMonths',
-  'selectedDates',
   'aspectRatio',
   'orientation',
 ] as const;
@@ -70,7 +83,7 @@ export function listValues(
   filters: PhotoFilters,
   key: ListFilterKey,
 ): string[] {
-  return (filters[key] ?? '').split(',').filter(Boolean);
+  return splitList(filters[key]);
 }
 
 /** Adds one pick to a multi-select filter, keeping the others. */
@@ -81,7 +94,7 @@ export function addFilterValue(
 ): PhotoFilters {
   const values = listValues(filters, key);
   if (values.includes(value)) return filters;
-  return normalizeFilters({ ...filters, [key]: [...values, value].join(',') });
+  return normalizeFilters({ ...filters, [key]: joinList([...values, value]) });
 }
 
 /** Removes one pick from a multi-select filter, keeping the others. */
@@ -91,7 +104,7 @@ export function removeFilterValue(
   value: string,
 ): PhotoFilters {
   const values = listValues(filters, key).filter((v) => v !== value);
-  return normalizeFilters({ ...filters, [key]: values.join(',') });
+  return normalizeFilters({ ...filters, [key]: joinList(values) });
 }
 
 export function toggleFilterValue(
@@ -119,19 +132,14 @@ export function replaceFilters(
 /**
  * The one date filter. A year, a whole month and an exact range all go
  * through here as a first and last day ("YYYY-MM-DD"); both undefined clears
- * it. Also drops the older month/day multi-select so the two can't disagree.
+ * it.
  */
 export function setDateRange(
   filters: PhotoFilters,
   startDate: string | undefined,
   endDate: string | undefined,
 ): PhotoFilters {
-  return replaceFilters(filters, {
-    startDate,
-    endDate,
-    selectedMonths: undefined,
-    selectedDates: undefined,
-  });
+  return replaceFilters(filters, { startDate, endDate });
 }
 
 /** Removes every filter and search, keeping the chosen sort. */
@@ -142,11 +150,39 @@ export function clearFilters(filters: PhotoFilters): PhotoFilters {
   });
 }
 
-/** True when anything other than the sort is set. */
-export function hasActiveFilters(filters: PhotoFilters): boolean {
-  return Object.keys(normalizeFilters(filters)).some(
-    (key) => key !== 'sortBy' && key !== 'sortOrder',
-  );
+/** The rows of the phone's Filters screen, and the filters each one holds. */
+const FILTER_ROWS: (keyof PhotoFilters)[][] = [
+  ['people'],
+  ['dogs'],
+  ['keyword'],
+  ['startDate', 'endDate'],
+  ['mediaType'],
+  ['orientation', 'aspectRatio'],
+  ['camera'],
+  ['lens'],
+  [
+    'minIso',
+    'maxIso',
+    'minAperture',
+    'maxAperture',
+    'minFocalLength',
+    'maxFocalLength',
+  ],
+];
+
+/** How many rows of the Filters screen have something chosen. */
+export function countFilterRows(filters: PhotoFilters): number {
+  const set = normalizeFilters(filters);
+  return FILTER_ROWS.filter((row) =>
+    row.some((key) => set[key] !== undefined),
+  ).length;
+}
+
+/** Empties the Filters screen, keeping the search, folder and sort. */
+export function clearFilterRows(filters: PhotoFilters): PhotoFilters {
+  const next = { ...filters };
+  for (const key of FILTER_ROWS.flat()) delete next[key];
+  return normalizeFilters(next);
 }
 
 /** An option that would give no photos can't be picked, unless it already is. */
@@ -174,6 +210,23 @@ export function filtersToQuery(filters: PhotoFilters): string {
   return params.toString();
 }
 
+const isDay = (value: string) => {
+  const day = /^\d{4}-\d\d-\d\d$/.test(value) ? parseDay(value) : null;
+  return day !== null && day.day <= daysInMonth(day.year, day.month);
+};
+
+/** What a link may hold for filters that aren't free text. */
+const LINK_VALUES: Partial<
+  Record<(typeof TEXT_KEYS)[number], (value: string) => boolean>
+> = {
+  startDate: isDay,
+  endDate: isDay,
+  orientation: (value) =>
+    (ORIENTATION_OPTIONS as readonly string[]).includes(value),
+  aspectRatio: (value) =>
+    (ASPECT_RATIO_OPTIONS as readonly string[]).includes(value),
+};
+
 /**
  * Reads filters back from a query string. Anything unrecognized or malformed
  * is ignored, so a hand-edited or stale link still opens.
@@ -183,11 +236,14 @@ export function filtersFromQuery(query: string): PhotoFilters {
   const result: PhotoFilters = {};
   for (const key of TEXT_KEYS) {
     const value = params.get(key);
-    if (value) result[key] = value;
+    const allowed = LINK_VALUES[key];
+    const kept =
+      value && allowed ? joinList(splitList(value).filter(allowed)) : value;
+    if (kept) result[key] = kept;
   }
   for (const key of NUMBER_KEYS) {
     const raw = params.get(key);
-    const value = raw === null || raw === '' ? Number.NaN : Number(raw);
+    const value = !raw?.trim() ? Number.NaN : Number(raw);
     if (Number.isFinite(value)) result[key] = value;
   }
   const mediaType = params.get('mediaType');
@@ -195,7 +251,7 @@ export function filtersFromQuery(query: string): PhotoFilters {
     result.mediaType = mediaType;
   }
   const sortBy = params.get('sortBy');
-  if (sortBy && (SORT_FIELDS as readonly string[]).includes(sortBy)) {
+  if (sortBy && SORT_OPTIONS.some((o) => o.value === sortBy)) {
     result.sortBy = sortBy;
   }
   const sortOrder = params.get('sortOrder');

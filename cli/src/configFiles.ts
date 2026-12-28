@@ -111,7 +111,6 @@ export const LIGHTROOM_PRESET = path.join(
 );
 
 const CLI_CACHE = path.join(ROOT, 'offline-processing', '.cli-cache');
-const BACKEND_ENV = path.join(ROOT, 'backend', '.env');
 /** Fixed staging inbox — photos awaiting ingestion live here, then move to the
  * _already_processed archive after ingest. Not a user setting; it's always
  * <repo root>/pending-ingestion. Mirrors offline-processing/src/config.ts. */
@@ -120,11 +119,6 @@ export const STAGING_DIR = path.join(ROOT, 'pending-ingestion');
 const DATA_DIR = path.join(ROOT, 'data');
 const DEST_DIR = path.join(DATA_DIR, 'out');
 const INGEST_DB = path.join(DATA_DIR, 'ingest.sqlite');
-// Text-embedding model cache. Must match offline-processing's modelCacheDir()
-// (<DESTINATION_DIRECTORY>/../models/…) so the prefetch step and the server
-// share one copy instead of each downloading their own.
-const MODEL_CACHE_DIR = path.join(DATA_DIR, 'models', 'bge-small-en-v1.5');
-
 /** Name of the post-ingest archive subfolder (mirrors scan.ts). */
 const ARCHIVE_DIR_NAME = '_already_processed';
 
@@ -165,49 +159,9 @@ export function loadExistingValues(): Record<string, string> {
   return parseEnvFile(CLI_CACHE);
 }
 
-/** One-time fix for configs written under the old Docker model: the pipeline
- * runs natively now, so host.docker.internal never resolves — rewrite it to
- * localhost. Returns true if anything changed. */
-export function migrateConfig(): boolean {
-  let changed = false;
-  for (const p of [CLI_CACHE, BACKEND_ENV]) {
-    try {
-      const orig = readFileSync(p, 'utf8');
-      let txt = orig.replaceAll('host.docker.internal', 'localhost');
-      // Back-fill VISION_SERVER_HOST for configs written before it existed: the
-      // Docker vision-server is published on localhost:8090 for native tasks.
-      if (p === CLI_CACHE && !/^VISION_SERVER_HOST=/m.test(txt)) {
-        txt = `${txt.replace(/\n?$/, '\n')}${VISION_SERVER_HOST_LINE}\n`;
-      }
-      // The old suggestion thinks for over a minute about every photo.
-      if (p === CLI_CACHE) {
-        txt = txt.replace(
-          /^MODEL_SERVER_MODEL=qwen3-vl:8b$/m,
-          `MODEL_SERVER_MODEL=${DEFAULT_MODEL}`,
-        );
-      }
-      // Back-fill MODEL_CACHE_DIR for backend configs written before content
-      // search read it from env (it used to resolve against the cwd). The
-      // backend now requires it, so without this an existing .env fails boot.
-      if (p === BACKEND_ENV && !/^MODEL_CACHE_DIR=/m.test(txt)) {
-        txt = `${txt.replace(/\n?$/, '\n')}MODEL_CACHE_DIR=${MODEL_CACHE_DIR}\n`;
-      }
-      if (txt !== orig) {
-        writeFileSync(p, txt);
-        changed = true;
-      }
-    } catch {
-      // missing file → nothing to migrate
-    }
-  }
-  return changed;
-}
-
 const DEFAULT_MODEL_HOST = 'http://localhost:11434';
 // Not plain qwen3-vl:8b: that one thinks at length first, ~10x slower.
 const DEFAULT_MODEL = 'qwen3-vl:8b-instruct';
-
-const VISION_SERVER_HOST_LINE = 'VISION_SERVER_HOST=http://localhost:8090';
 
 export interface Field {
   key: string;

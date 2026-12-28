@@ -1,12 +1,12 @@
 # offline-processing
 
 Takes your photos and produces the gallery's searchable data — **text tags +
-vector search, faces, and dogs**. Text tagging also needs a **vision LLM** over an
-OpenAI-compatible API (e.g. Ollama); skip it and you don't.
+vector search, faces, and dogs**. Text tagging uses a **vision LLM** over an
+OpenAI-compatible API (e.g. Ollama).
 
 ## Running it
 
-Everything runs natively through the one wizard, from the repo root:
+Everything runs through one command, from the repo root:
 
 ```bash
 ./ingest-and-sync
@@ -21,7 +21,7 @@ up on demand — nothing else needs containers.
 | --- | --- |
 | `src/` | The pipeline tasks (`ingest` / `tag` / `detect-faces` / `cluster-faces` / `detect-dogs` / `cluster-dogs` / `publish`), run natively via `tsx` |
 | `vision-server/` | Python sidecar: face + dog detection and embeddings (the one Docker container) |
-| `src/label-app/` | Web UI to label face/dog clusters (`npm run label`; the wizard opens it for you) |
+| `src/label-app/` | Web UI to label face/dog clusters (`npm run label`; `./ingest-and-sync` opens it for you) |
 | `offline-processing.config.yaml` | Tuning knobs (committed) |
 | `docker-compose.yml` | The vision-server, plus the auth gateway used by `./model-server` |
 
@@ -74,7 +74,7 @@ are skipped.
 | `DATABASE_URL`, `DESTINATION_DIRECTORY` | Local DB + image/thumbnail output |
 | `MODEL_SERVER_HOST` / `_MODEL` / `_API_KEY` | Vision LLM for text tags |
 | `VISION_SERVER_HOST` / `_API_KEY` | Vision server (defaults to the local container) |
-| `GATEWAY_TOKEN`, `COMPUTE_HOST` | Set when pointing at a remote `./model-server` |
+| `GATEWAY_TOKEN` | Set on the machine that runs `./model-server` |
 
 The staging inbox is **not** configurable — it's always `pending-ingestion/` at
 the repo root.
@@ -102,8 +102,8 @@ The Python vision server's own knobs (`VISION_DET_SIZE`, `VISION_DOG_DET_CONF`,
 ## Run the models on another machine
 
 Two things do the heavy lifting: the **vision-server** (faces + dogs) and a
-**vision LLM** for tags (Ollama). By default both run on this machine — the wizard
-starts Ollama and the vision-server for you.
+**vision LLM** for tags (Ollama). By default both run on this machine —
+`./ingest-and-sync` starts Ollama and the vision-server for you.
 
 To offload them to a beefier box, run this on **that** machine:
 
@@ -143,7 +143,7 @@ realistic workflow: add photos, then leave tagging/detection running overnight.
 
 ## Labeling
 
-After detection + clustering, the wizard opens the labeling UI
+After detection + clustering, `./ingest-and-sync` opens the labeling UI
 (`http://localhost:5180`): toggle People/Dogs, name a cluster and **Save**,
 **Ignore** noise, or **Merge** several into one. Your labels are reattached to the
 clusters on the next run and survive re-clustering.

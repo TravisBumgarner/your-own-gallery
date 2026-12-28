@@ -6,10 +6,16 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import {
+  ASPECT_RATIO_OPTIONS,
+  ORIENTATION_OPTIONS,
+  type Orientation,
+} from 'shared/types';
 
 import {
   type ListFilterKey,
   listValues,
+  ORIENTATION_LABELS,
   replaceFilters,
   setDateRange,
   toggleFilterValue,
@@ -32,13 +38,6 @@ const TOP_OPTIONS = 5;
 /** How many recent years get their own Date chip. */
 const RECENT_YEARS = 6;
 
-const ORIENTATIONS = [
-  { value: 'landscape', label: 'Landscape' },
-  { value: 'portrait', label: 'Portrait' },
-  { value: 'square', label: 'Square' },
-] as const;
-const RATIOS = ['3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '1:1'];
-
 export type FilterRowKey =
   | 'people'
   | 'dogs'
@@ -57,10 +56,12 @@ interface FiltersViewProps {
    */
   openRow: FilterRowKey | null;
   onOpenRowChange: (row: FilterRowKey | null) => void;
+  /** Only the filters the stats page has: Date, Type, Camera and Lens. */
+  forStats?: boolean;
 }
 
 /**
- * The phone's Filters screen: People, Dogs, Keywords, Date, Type, Shape,
+ * The Filters screen: People, Dogs, Keywords, Date, Type, Shape,
  * Camera, Lens and Camera settings as rows that open in place, each showing
  * its current choice. Text search is a separate screen (SearchView).
  */
@@ -69,6 +70,7 @@ export default function FiltersView({
   onOpenView,
   openRow,
   onOpenRowChange,
+  forStats = false,
 }: FiltersViewProps) {
   const { filters, counts, countsStale, catalog, apply } = data;
   const theme = useTheme();
@@ -139,7 +141,8 @@ export default function FiltersView({
     () => (counts ? sumDayCounts(counts.days).years : undefined),
     [counts],
   );
-  const hasDate = !!filters.startDate || !!filters.endDate;
+  const dateSummary = formatDayRange(filters.startDate, filters.endDate);
+  const hasDate = dateSummary !== '';
   const isYear = (year: string) => {
     const [first, last] = yearRange(Number(year));
     return filters.startDate === first && filters.endDate === last;
@@ -160,7 +163,7 @@ export default function FiltersView({
 
   const shape = filters.aspectRatio?.split(',')[0] ?? filters.orientation;
   const shapeSummary = shape
-    ? (ORIENTATIONS.find((o) => o.value === shape)?.label ?? shape)
+    ? (ORIENTATION_LABELS[shape as Orientation] ?? shape)
     : 'Any';
 
   const isoSummary = formatIsoRange(filters.minIso, filters.maxIso);
@@ -283,30 +286,32 @@ export default function FiltersView({
       keyboardDismissMode="on-drag"
     >
       <View style={styles.rows}>
-        {moreRow(
-          'people',
-          'People',
-          listSummary('people', 'people'),
-          <View style={styles.stack}>
-            <View style={styles.chips}>
-              {chipsFor(
-                'people',
-                'people',
-                topPlusPicked(peopleNames, 'people'),
-              )}
-            </View>
-            {peopleNames.length > TOP_OPTIONS ? (
-              <Button
-                label={`All ${peopleNames.length} people`}
-                variant="outline"
-                size="touch"
-                onPress={() => onOpenView('people')}
-              />
-            ) : null}
-          </View>,
-        )}
+        {forStats
+          ? null
+          : moreRow(
+              'people',
+              'People',
+              listSummary('people', 'people'),
+              <View style={styles.stack}>
+                <View style={styles.chips}>
+                  {chipsFor(
+                    'people',
+                    'people',
+                    topPlusPicked(peopleNames, 'people'),
+                  )}
+                </View>
+                {peopleNames.length > TOP_OPTIONS ? (
+                  <Button
+                    label={`All ${peopleNames.length} people`}
+                    variant="outline"
+                    size="touch"
+                    onPress={() => onOpenView('people')}
+                  />
+                ) : null}
+              </View>,
+            )}
 
-        {dogNames.length > 0
+        {dogNames.length > 0 && !forStats
           ? moreRow(
               'dogs',
               'Dogs',
@@ -317,39 +322,41 @@ export default function FiltersView({
             )
           : null}
 
-        {moreRow(
-          'keyword',
-          'Keywords',
-          listSummary('keyword', 'keywords'),
-          <View style={styles.stack}>
-            <View style={styles.chips}>
-              {chipsFor(
-                'keyword',
-                'keywords',
-                topPlusPicked(keywordNames, 'keyword'),
-              )}
-            </View>
-            {keywordNames.length > TOP_OPTIONS ? (
-              <Button
-                label={`All ${keywordNames.length} keywords`}
-                variant="outline"
-                size="touch"
-                onPress={() => onOpenView('keyword')}
-              />
-            ) : null}
-          </View>,
-        )}
+        {forStats
+          ? null
+          : moreRow(
+              'keyword',
+              'Keywords',
+              listSummary('keyword', 'keywords'),
+              <View style={styles.stack}>
+                <View style={styles.chips}>
+                  {chipsFor(
+                    'keyword',
+                    'keywords',
+                    topPlusPicked(keywordNames, 'keyword'),
+                  )}
+                </View>
+                {keywordNames.length > TOP_OPTIONS ? (
+                  <Button
+                    label={`All ${keywordNames.length} keywords`}
+                    variant="outline"
+                    size="touch"
+                    onPress={() => onOpenView('keyword')}
+                  />
+                ) : null}
+              </View>,
+            )}
 
         {moreRow(
           'date',
           'Date',
-          hasDate ? formatDayRange(filters.startDate, filters.endDate) : 'Any',
+          dateSummary || 'Any',
           <View style={styles.stack}>
             <View style={styles.chips}>
               {hasDate && !dateIsAShownYear ? (
                 <Chip
                   size="touch"
-                  label={formatDayRange(filters.startDate, filters.endDate)}
+                  label={dateSummary}
                   count={counts?.total}
                   active
                   onPress={() =>
@@ -436,72 +443,74 @@ export default function FiltersView({
           </View>,
         )}
 
-        {moreRow(
-          'shape',
-          'Shape',
-          shapeSummary,
-          <View style={styles.stack}>
-            <View style={styles.chips}>
-              {ORIENTATIONS.map(({ value, label }) => {
-                const selected =
-                  !filters.aspectRatio && filters.orientation === value;
-                const state = optionState(
-                  counts?.orientations,
-                  value,
-                  selected,
-                  countsStale,
-                );
-                return (
-                  <Chip
-                    key={value}
-                    size="touch"
-                    label={label}
-                    count={state.count}
-                    active={selected}
-                    disabled={state.disabled}
-                    onPress={() =>
-                      apply(
-                        replaceFilters(filters, {
-                          orientation: selected ? undefined : value,
-                          aspectRatio: undefined,
-                        }),
-                      )
-                    }
-                  />
-                );
-              })}
-            </View>
-            <View style={styles.chips}>
-              {RATIOS.map((ratio) => {
-                const selected = filters.aspectRatio === ratio;
-                const state = optionState(
-                  counts?.aspectRatios,
-                  ratio,
-                  selected,
-                  countsStale,
-                );
-                return (
-                  <Chip
-                    key={ratio}
-                    size="touch"
-                    label={ratio}
-                    count={state.count}
-                    active={selected}
-                    disabled={state.disabled}
-                    onPress={() =>
-                      apply(
-                        replaceFilters(filters, {
-                          aspectRatio: selected ? undefined : ratio,
-                          orientation: undefined,
-                        }),
-                      )
-                    }
-                  />
-                );
-              })}
-            </View>
-          </View>,
-        )}
+        {forStats
+          ? null
+          : moreRow(
+              'shape',
+              'Shape',
+              shapeSummary,
+              <View style={styles.stack}>
+                <View style={styles.chips}>
+                  {ORIENTATION_OPTIONS.map((value) => {
+                    const selected =
+                      !filters.aspectRatio && filters.orientation === value;
+                    const state = optionState(
+                      counts?.orientations,
+                      value,
+                      selected,
+                      countsStale,
+                    );
+                    return (
+                      <Chip
+                        key={value}
+                        size="touch"
+                        label={ORIENTATION_LABELS[value]}
+                        count={state.count}
+                        active={selected}
+                        disabled={state.disabled}
+                        onPress={() =>
+                          apply(
+                            replaceFilters(filters, {
+                              orientation: selected ? undefined : value,
+                              aspectRatio: undefined,
+                            }),
+                          )
+                        }
+                      />
+                    );
+                  })}
+                </View>
+                <View style={styles.chips}>
+                  {ASPECT_RATIO_OPTIONS.map((ratio) => {
+                    const selected = filters.aspectRatio === ratio;
+                    const state = optionState(
+                      counts?.aspectRatios,
+                      ratio,
+                      selected,
+                      countsStale,
+                    );
+                    return (
+                      <Chip
+                        key={ratio}
+                        size="touch"
+                        label={ratio}
+                        count={state.count}
+                        active={selected}
+                        disabled={state.disabled}
+                        onPress={() =>
+                          apply(
+                            replaceFilters(filters, {
+                              aspectRatio: selected ? undefined : ratio,
+                              orientation: undefined,
+                            }),
+                          )
+                        }
+                      />
+                    );
+                  })}
+                </View>
+              </View>,
+            )}
 
         {linkRow(
           'Camera',
@@ -510,29 +519,31 @@ export default function FiltersView({
         )}
         {linkRow('Lens', listSummary('lens', 'lenses'), 'lens')}
 
-        {moreRow(
-          'settings',
-          'Camera settings',
-          settingsSummary,
-          <View>
-            {(
-              [
-                ['iso', 'ISO', isoSummary],
-                ['aperture', 'Aperture', apertureSummary],
-                ['focalLength', 'Focal length', focalLengthSummary],
-              ] as const
-            ).map(([view, title, summary]) => (
-              <Row
-                key={view}
-                size="touch"
-                label={title}
-                meta={summary || 'Any'}
-                trailing={<Chevron icon="chevron-right" />}
-                onPress={() => onOpenView(view)}
-              />
-            ))}
-          </View>,
-        )}
+        {forStats
+          ? null
+          : moreRow(
+              'settings',
+              'Camera settings',
+              settingsSummary,
+              <View>
+                {(
+                  [
+                    ['iso', 'ISO', isoSummary],
+                    ['aperture', 'Aperture', apertureSummary],
+                    ['focalLength', 'Focal length', focalLengthSummary],
+                  ] as const
+                ).map(([view, title, summary]) => (
+                  <Row
+                    key={view}
+                    size="touch"
+                    label={title}
+                    meta={summary || 'Any'}
+                    trailing={<Chevron icon="chevron-right" />}
+                    onPress={() => onOpenView(view)}
+                  />
+                ))}
+              </View>,
+            )}
       </View>
     </ScrollView>
   );

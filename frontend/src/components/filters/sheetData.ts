@@ -2,7 +2,7 @@ import type { Catalog } from '../../lib/catalog';
 import { isOptionDisabled } from '../../lib/filters';
 import type { FilterCounts, PhotoFilters } from '../../lib/types';
 
-/** Which screen the bottom sheet is showing. */
+/** Which filter screen is showing. */
 export type SheetView =
   /** Text search: its own screen, separate from the filters. */
   | 'search'
@@ -18,7 +18,7 @@ export type SheetView =
   | 'focalLength'
   | 'folders';
 
-/** What every sheet screen needs: the filters, the numbers, and a way to change them. */
+/** What every filter screen needs: the filters, the numbers, and a way to change them. */
 export interface SheetData {
   filters: PhotoFilters;
   /** Null until the first counts reply; options then show no number. */

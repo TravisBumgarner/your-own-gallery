@@ -18,15 +18,16 @@ const schema = z.object({
   NODE_ENV: z.string().default('production'),
   SESSION_SECRET: z.string().min(1),
   APP_PASSWORD: z.string().min(1),
-  CORS_ORIGIN: z.string().min(1),
   // Where the text-embedding model (bge-small-en-v1.5) is cached on disk. Must
   // be absolute for the same reason .env is loaded by path above: the daemon
   // doesn't cd, so a relative path resolves against an arbitrary cwd — and a
   // miss there means a silent 33MB HuggingFace download at first search, into
   // a directory that may not even be writable.
   MODEL_CACHE_DIR: z.string().min(1),
-  // file://… — media is served from local disk. Unset = legacy ../public.
-  STORAGE_URL: z.string().optional(),
+  // The published gallery (photos, thumbnails and database) on this disk.
+  STORAGE_URL: z
+    .string({ required_error: 'Set it to the gallery folder, e.g. file://../data/out' })
+    .startsWith('file://', 'Must start with file://'),
   // Photos and videos come from Cloudflare R2 when these are set, otherwise from
   // STORAGE_URL (local development). The key only needs to read.
   R2_ACCOUNT_ID: z.string().optional(),

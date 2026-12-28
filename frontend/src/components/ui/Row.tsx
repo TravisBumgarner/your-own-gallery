@@ -7,38 +7,17 @@ import {
   type ViewStyle,
 } from 'react-native';
 
-import { SPACING, TOUCH } from '../../styles/styleConsts';
+import { TOUCH } from '../../styles/styleConsts';
 import { useTheme } from '../../styles/useTheme';
 import { AppText, type TextVariant } from './AppText';
 import type { IconName } from './IconButton';
 
-type RowSize = 'compact' | 'regular' | 'touch' | 'touchTall';
+type RowSize = 'touch' | 'touchTall';
 
 const SIZES: Record<
   RowSize,
   { layout: ViewStyle; icon: number; text: TextVariant; meta: TextVariant }
 > = {
-  compact: {
-    layout: {
-      minHeight: 28,
-      gap: SPACING.TINY,
-      paddingHorizontal: SPACING.SMALL,
-      paddingVertical: SPACING.TINY,
-    },
-    icon: 14,
-    text: 'label',
-    meta: 'caption',
-  },
-  regular: {
-    layout: {
-      gap: SPACING.SMALL,
-      paddingHorizontal: SPACING.MEDIUM,
-      paddingVertical: SPACING.SMALL,
-    },
-    icon: 16,
-    text: 'label',
-    meta: 'caption',
-  },
   touch: {
     layout: { height: TOUCH.ROW, gap: 10, paddingHorizontal: 12 },
     icon: 16,
@@ -92,7 +71,7 @@ export function Row({
   disabled = false,
   divider = false,
   indent = 0,
-  size = 'regular',
+  size = 'touch',
   accessibilityLabel,
   expanded,
   style,

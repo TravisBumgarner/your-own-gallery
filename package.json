@@ -1,7 +1,7 @@
 {
   "name": "your-own-gallery",
   "version": "1.0.0",
-  "description": "Full-stack app with React Native (Expo), Express, and Drizzle ORM",
+  "description": "Self-hosted photo gallery: Expo web app, Express, and Drizzle ORM",
   "workspaces": [
     "shared",
     "backend",
@@ -17,8 +17,6 @@
     "dev:backend": "npm run dev -w backend",
     "dev:frontend": "npm run start -w frontend",
     "dev:frontend-web": "npm run web -w frontend",
-    "dev:frontend-ios": "npm run ios -w frontend",
-    "ios:device": "npm run ios:device -w frontend",
     "build": "npm run build -w backend",
     "db:generate": "npm run db:generate -w backend",
     "db:migrate": "npm run db:migrate -w backend",

@@ -85,13 +85,7 @@ export function askInBrowser(
     server.listen(0, '127.0.0.1', () => {
       const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}${root}`;
       status(`waiting for you to check the tags in your browser: ${url}`);
-      const [cmd, args] =
-        process.platform === 'darwin'
-          ? ['open', [url]]
-          : process.platform === 'win32'
-            ? ['cmd', ['/c', 'start', '', url]]
-            : ['xdg-open', [url]];
-      spawn(cmd as string, args as string[], { stdio: 'ignore' }).on(
+      spawn('open', [url], { stdio: 'ignore' }).on(
         'error',
         () => {}, // no opener — the address is on screen
       );

@@ -79,16 +79,6 @@ export default function BottomBar() {
       onPress: () => router.replace('/'),
     },
     { icon: 'bar-chart', label: 'Stats', onPress: () => router.push('/stats') },
-    // Only on screens that have settings of their own to open.
-    ...(options.onOpenSettings
-      ? [
-          {
-            icon: 'tune' as const,
-            label: 'Settings',
-            onPress: options.onOpenSettings,
-          },
-        ]
-      : []),
     { icon: 'logout', label: 'Log out', onPress: logout },
   ];
 
@@ -147,55 +137,21 @@ export default function BottomBar() {
                   menuStyle,
                 ]}
               >
-                {menuItems.map((item) =>
-                  isMobile ? (
-                    <Row
-                      key={item.label}
-                      size="touch"
-                      icon={item.icon}
-                      label={item.label}
-                      selected={
-                        (item.label === 'Gallery' && pathname === '/') ||
-                        (item.label === 'Stats' && pathname === '/stats')
-                      }
-                      onPress={() => {
-                        setMenuOpen(false);
-                        item.onPress();
-                      }}
-                    />
-                  ) : (
-                    <Pressable
-                      key={item.label}
-                      onPress={() => {
-                        setMenuOpen(false);
-                        item.onPress();
-                      }}
-                      accessibilityLabel={item.label}
-                      style={({ pressed }) => [
-                        styles.popoverItem,
-                        {
-                          backgroundColor: pressed
-                            ? palette.surfaceElevated
-                            : 'transparent',
-                        },
-                      ]}
-                    >
-                      <MaterialIcons
-                        name={item.icon}
-                        size={20}
-                        color={palette.textPrimary}
-                      />
-                      <Text
-                        style={[
-                          styles.popoverLabel,
-                          { color: palette.textPrimary },
-                        ]}
-                      >
-                        {item.label}
-                      </Text>
-                    </Pressable>
-                  ),
-                )}
+                {menuItems.map((item) => (
+                  <Row
+                    key={item.label}
+                    icon={item.icon}
+                    label={item.label}
+                    selected={
+                      (item.label === 'Gallery' && pathname === '/') ||
+                      (item.label === 'Stats' && pathname === '/stats')
+                    }
+                    onPress={() => {
+                      setMenuOpen(false);
+                      item.onPress();
+                    }}
+                  />
+                ))}
               </Animated.View>
             ) : null}
 
@@ -224,7 +180,7 @@ function BarButton({
 }: {
   item: BottomBarItem;
   palette: Palette;
-  /** Phone sizing: 52px tall with a readable caption. */
+  /** Phone sizing. */
   touch: boolean;
 }) {
   if (touch && item.variant === 'wide') {
@@ -427,15 +383,5 @@ const styles = StyleSheet.create({
   },
   popoverTouch: {
     minWidth: 200,
-  },
-  popoverItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.MEDIUM,
-    paddingHorizontal: SPACING.MEDIUM,
-    paddingVertical: SPACING.SMALL,
-  },
-  popoverLabel: {
-    fontSize: 15,
   },
 });

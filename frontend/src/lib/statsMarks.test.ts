@@ -90,6 +90,23 @@ describe('grids', () => {
     expect(rows.every((r) => r.cells.length === 12)).toBe(true);
   });
 
+  it('leaves out months that have not happened yet', () => {
+    const today = '2026-06-15';
+    const [row] = monthGrid(
+      [
+        { month: '2026-06', count: 2 },
+        { month: '2026-07', count: 9 },
+      ],
+      today,
+    );
+    expect(row.cells.map((c) => c.count).slice(5, 7)).toEqual([2, 0]);
+    const usage = [
+      { month: '2026-06', camera: 'A', count: 2 },
+      { month: '2026-07', camera: 'A', count: 9 },
+    ];
+    expect(cameraYearGrid(usage, today, 5)[0].cells[0].count).toBe(2);
+  });
+
   it('adds camera months into years', () => {
     const rows = cameraYearGrid(
       [
@@ -158,12 +175,12 @@ describe('filters', () => {
     });
   });
 
-  it('offers no filter for a name with a comma', () => {
+  it('escapes a comma in a camera name', () => {
     const [mac, nikon] = cameraMarks([
       { camera: 'Apple MacBookPro18,3', count: 1 },
       { camera: 'NIKON Z 5', count: 1 },
     ]);
-    expect(mac.filter).toBeUndefined();
+    expect(mac.filter).toEqual({ camera: 'Apple MacBookPro18\\,3' });
     expect(nikon.filter).toEqual({ camera: 'NIKON Z 5' });
   });
 });

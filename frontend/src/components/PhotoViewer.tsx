@@ -11,7 +11,6 @@ import {
 import {
   ActivityIndicator,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -44,6 +43,7 @@ import { formatCameraName } from '../utils/format';
 import type { Palette } from '../styles/usePalette';
 import { useTheme } from '../styles/useTheme';
 import { useMountTransition } from './AnimatedDialog';
+import { MOBILE_BREAKPOINT } from './SlidePanel';
 import { Tooltip } from './Tooltip';
 import VideoPlayer from './VideoPlayer';
 
@@ -134,7 +134,7 @@ export default function PhotoViewer({
   const theme = useTheme();
   const palette = theme.colors;
   const { width } = useWindowDimensions();
-  const isMobile = width < 600;
+  const isMobile = width < MOBILE_BREAKPOINT;
   const [showMetadata, setShowMetadata] = useState(false);
   const [showNeighbors, setShowNeighbors] = useState(false);
   const [neighbors, setNeighbors] = useState<NeighborsResponse>({
@@ -382,9 +382,9 @@ export default function PhotoViewer({
     ],
   );
 
-  // Keyboard nav on web. RN doesn't have a keydown event on native.
+  // Keyboard navigation.
   useEffect(() => {
-    if (Platform.OS !== 'web' || !photo) return;
+    if (!photo) return;
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
       else if (e.key === 'ArrowLeft') slideTo('prev');
@@ -776,13 +776,7 @@ export default function PhotoViewer({
               disabled={downloading}
               busy={downloading}
               palette={palette}
-              title={
-                downloading
-                  ? 'Downloading…'
-                  : Platform.OS === 'web'
-                    ? 'Download original'
-                    : 'Save to Photos'
-              }
+              title={downloading ? 'Downloading…' : 'Download original'}
             />
           </View>
         </SafeAreaView>

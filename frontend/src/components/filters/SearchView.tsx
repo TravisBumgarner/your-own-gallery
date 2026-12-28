@@ -32,17 +32,22 @@ const KIND: Record<
 interface SearchViewProps {
   data: SheetData;
   /** Called after a search or match is chosen, to go back to the photos. */
-  onDone: () => void;
+  onDone?: () => void;
+  /** Put the cursor in the box as soon as it appears. */
+  autoFocus?: boolean;
 }
 
 /**
- * The phone's Search screen: one text box and one list. The first row
- * searches photos for what was typed (by what is pictured) and is what Enter
- * does. Under it are the people, dogs, keywords and cameras whose names match,
- * and a last row to look in file names. Tapping any row does that one thing
- * and goes back to the photos.
+ * Search, for the phone's full-screen panel and the desktop sidebar: one text
+ * box and one list. The first row searches photos for what was typed (by what
+ * is pictured) and is what Enter does. Under it are the people, dogs, keywords
+ * and cameras whose names match, and a last row to look in file names.
  */
-export default function SearchView({ data, onDone }: SearchViewProps) {
+export default function SearchView({
+  data,
+  onDone,
+  autoFocus = true,
+}: SearchViewProps) {
   const { filters, catalog, apply } = data;
   const [text, setText] = useState('');
   const typed = text.trim();
@@ -90,7 +95,7 @@ export default function SearchView({ data, onDone }: SearchViewProps) {
         filename: undefined,
       }),
     );
-    onDone();
+    onDone?.();
   };
 
   return (
@@ -102,7 +107,7 @@ export default function SearchView({ data, onDone }: SearchViewProps) {
           onSubmit={searchPhotos}
           placeholder="Search photos"
           searchIcon
-          autoFocus
+          autoFocus={autoFocus}
         />
       </View>
 
@@ -130,7 +135,9 @@ export default function SearchView({ data, onDone }: SearchViewProps) {
                   divider
                   onPress={() => {
                     apply(addFilterValue(filters, kind.filterKey, match.value));
-                    onDone();
+                    // The sidebar stays open, ready for another name.
+                    setText('');
+                    onDone?.();
                   }}
                 />
               );
@@ -141,8 +148,14 @@ export default function SearchView({ data, onDone }: SearchViewProps) {
               label={`File names containing “${typed}”`}
               divider
               onPress={() => {
-                apply(replaceFilters(filters, { filename: typed }));
-                onDone();
+                apply(
+                  replaceFilters(filters, {
+                    filename: typed,
+                    contentSearch: undefined,
+                    search: undefined,
+                  }),
+                );
+                onDone?.();
               }}
             />
           </>

@@ -1,18 +1,10 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { SORT_OPTIONS } from '../../lib/filters';
 import type { PhotoFilters } from '../../lib/types';
 import { useTheme } from '../../styles/useTheme';
 import { Button, Row } from '../ui';
-
-const FIELDS = [
-  { value: 'dateCaptured', label: 'Date taken' },
-  { value: 'createdAt', label: 'Date added' },
-  { value: 'filename', label: 'File name' },
-  { value: 'iso', label: 'ISO' },
-  { value: 'aperture', label: 'Aperture' },
-  { value: 'camera', label: 'Camera' },
-];
 
 const isDateField = (sortBy: string) =>
   sortBy === 'dateCaptured' || sortBy === 'createdAt';
@@ -24,7 +16,7 @@ export function sortButtonLabel(
 ): string {
   if (sortBy === 'dateCaptured')
     return sortOrder === 'asc' ? 'Oldest' : 'Newest';
-  return FIELDS.find((f) => f.value === sortBy)?.label ?? 'Sort';
+  return SORT_OPTIONS.find((f) => f.value === sortBy)?.label ?? 'Sort';
 }
 
 interface SortMenuProps {
@@ -63,7 +55,7 @@ export default function SortMenu({
         style={styles.backdrop}
       />
       <View style={[styles.menu, theme.surfaces.popover, { bottom }]}>
-        {FIELDS.map((field) => {
+        {SORT_OPTIONS.map((field) => {
           const selected = field.value === sortBy;
           return (
             <Row

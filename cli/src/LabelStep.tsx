@@ -11,17 +11,8 @@ const URL = 'http://localhost:5180';
 const READY_URL = `${URL}/api/people/counts`;
 
 function openBrowser(url: string): void {
-  const [cmd, args] =
-    process.platform === 'darwin'
-      ? ['open', [url]]
-      : process.platform === 'win32'
-        ? ['cmd', ['/c', 'start', '', url]]
-        : ['xdg-open', [url]];
   try {
-    spawn(cmd as string, args as string[], {
-      stdio: 'ignore',
-      detached: true,
-    }).unref();
+    spawn('open', [url], { stdio: 'ignore', detached: true }).unref();
   } catch {
     // no opener — the URL is printed anyway
   }

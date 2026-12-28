@@ -19,7 +19,7 @@ dotenv.config({
  * snapshot must already be on local disk by then.
  *
  * Pulls the `latest` slim DB from the storage backend to DATABASE_URL. To
- * publish a library update, re-ingest + publish, then restart the container.
+ * publish a library update, run ./ingest-and-sync, which publishes it and runs this.
  * If STORAGE_URL is unset (local dev), the existing DATABASE_URL is used as-is.
  */
 async function main() {

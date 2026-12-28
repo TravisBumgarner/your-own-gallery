@@ -1,7 +1,6 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import type { ComponentProps } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   type StyleProp,
   StyleSheet,
@@ -24,9 +23,7 @@ interface IconButtonProps {
   iconSize?: number;
   /** Overrides the theme text color, for icons on a non-theme background. */
   color?: string;
-  active?: boolean;
   disabled?: boolean;
-  busy?: boolean;
   tooltip?: boolean;
   /** Set for buttons that open or close something. */
   expanded?: boolean;
@@ -41,29 +38,22 @@ export function IconButton({
   size = TOUCH.TARGET,
   iconSize = 16,
   color,
-  active = false,
   disabled = false,
-  busy = false,
   tooltip = false,
   expanded,
   style,
 }: IconButtonProps) {
   const { colors } = useTheme();
   const tint =
-    color ??
-    (disabled
-      ? colors.textSecondary
-      : active
-        ? colors.primary
-        : colors.textPrimary);
+    color ?? (disabled ? colors.textSecondary : colors.textPrimary);
 
   const button = (
     <Pressable
       onPress={onPress}
-      disabled={disabled || busy}
+      disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled, selected: active, expanded }}
+      accessibilityState={{ disabled, expanded }}
       style={({ pressed }) => [
         styles.button,
         { width: size, height: size },
@@ -71,11 +61,7 @@ export function IconButton({
         style,
       ]}
     >
-      {busy ? (
-        <ActivityIndicator size="small" color={tint} />
-      ) : (
-        <MaterialIcons name={icon} size={iconSize} color={tint} />
-      )}
+      <MaterialIcons name={icon} size={iconSize} color={tint} />
     </Pressable>
   );
 

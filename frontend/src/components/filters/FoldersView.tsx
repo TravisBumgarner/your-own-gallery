@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { replaceFilters } from '../../lib/filters';
 import { useTheme } from '../../styles/useTheme';
+import { compareFolderPaths } from '../../utils/folders';
 import { IconButton, Row } from '../ui';
 import { optionState, type SheetData } from './sheetData';
 
@@ -15,7 +16,7 @@ interface FolderNode {
 
 /** Folder paths ("Trips/Mexico") as a flat list in tree order, with depths. */
 function buildNodes(paths: string[]): FolderNode[] {
-  const sorted = [...paths].sort((a, b) => a.localeCompare(b));
+  const sorted = [...paths].sort(compareFolderPaths);
   const parents = new Set<string>();
   for (const path of sorted) {
     const at = path.lastIndexOf('/');

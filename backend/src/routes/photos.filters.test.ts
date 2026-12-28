@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
-import { asc } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import {
@@ -11,6 +11,7 @@ import {
   faces,
   photos,
 } from 'shared/db/schema';
+import { joinList } from 'shared/list';
 import { UNKNOWN_CAMERA } from 'shared/types';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildFilterConditions, queryFilterCounts } from './photos.js';
@@ -512,5 +513,65 @@ describe('queryFilterCounts', () => {
     expect(result.total).toBe(0);
     expect(result.people).toEqual({});
     expect(result.mediaTypes).toEqual({ photo: 0, video: 0 });
+  });
+});
+
+describe('names holding a comma', () => {
+  it('are matched whole', () => {
+    const [beach] = db
+      .select()
+      .from(photos)
+      .where(eq(photos.uuid, 'beach'))
+      .all();
+    db.insert(photos)
+      .values({
+        ...beach,
+        id: undefined,
+        uuid: 'lake',
+        filename: 'lake.jpg',
+        keywords: '["Trips","7. Whitefish, MT"]',
+        camera: 'MacBookPro18,3',
+      })
+      .run();
+    try {
+      const keyword = joinList(['7. Whitefish, MT', 'Trips']);
+      expect(matching({ keyword })).toEqual(['lake']);
+      expect(matching({ camera: joinList(['MacBookPro18,3']) })).toEqual([
+        'lake',
+      ]);
+    } finally {
+      db.delete(photos).where(eq(photos.uuid, 'lake')).run();
+    }
+  });
+});
+
+describe('names holding LIKE wildcards', () => {
+  it('match only themselves', () => {
+    const [beach] = db
+      .select()
+      .from(photos)
+      .where(eq(photos.uuid, 'beach'))
+      .all();
+    const add = (uuid: string, keywords: string[]) =>
+      db
+        .insert(photos)
+        .values({
+          ...beach,
+          id: undefined,
+          uuid,
+          filename: `${uuid}.jpg`,
+          keywords: JSON.stringify(keywords),
+        })
+        .run();
+    add('under', ['_from_others', '50% "off"']);
+    add('plain', ['Xfrom_others', '500 "off"']);
+    try {
+      expect(matching({ folder: '_from_others' })).toEqual(['under']);
+      expect(matching({ keyword: '_from_others' })).toEqual(['under']);
+      expect(matching({ keyword: '50% "off"' })).toEqual(['under']);
+    } finally {
+      db.delete(photos).where(eq(photos.uuid, 'under')).run();
+      db.delete(photos).where(eq(photos.uuid, 'plain')).run();
+    }
   });
 });

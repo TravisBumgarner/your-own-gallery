@@ -5,7 +5,7 @@ Your whole Lightroom library, self-hosted and instant on your phone.
 ## Features
 
 - Browse thousands of photos without lag
-- Filter by camera, lens, date, rating, color label, and more
+- Filter by camera, lens, date, people, dogs, keywords, and more
 - Navigate by folder structure
 - Search your entire library
 - Semantic content search ("photos of mountains at sunset") via vision-LLM tagging
@@ -19,13 +19,13 @@ Your whole Lightroom library, self-hosted and instant on your phone.
 ![Photo Detail Single Photo](docs/images/photo.png)
 ![Photo Stats](docs/images/stats.png)
 
-Built with Expo (React Native + web), Express + Drizzle, and SQLite. Managed via npm workspaces.
+Built with Expo (for the web), Express + Drizzle, and SQLite. Managed via npm workspaces.
 
 ## Setup
 
 **Prerequisites**
 
-- **Node.js 22+** — runs the orchestrator and the whole pipeline natively
+- **Node.js 22+** — runs the site and the photo processing
 - **Docker** — for face/dog detection; have it running, and the script starts that one container
 - **ffmpeg** — for videos: `brew install ffmpeg`
 - **Ollama** — for tagging; the script installs it (with Homebrew) if tagging runs on this computer

@@ -9,17 +9,10 @@ dist/
 web-build/
 expo-env.d.ts
 
-# Native
-.kotlin/
-*.orig.*
-*.jks
+# keys
 *.p8
 *.p12
 *.key
-*.mobileprovision
-
-# Tamagui (generated config/cache)
-.tamagui/
 
 # Metro
 .metro-health-check*
@@ -40,12 +33,3 @@ yarn-error.*
 *.tsbuildinfo
 
 example
-
-# generated native folders
-/ios
-/android
-
-# App Store Connect API key + local build artifacts (never commit)
-/private
-/build
-*.ipa

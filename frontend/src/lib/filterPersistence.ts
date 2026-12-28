@@ -1,41 +1,48 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-
 import { filtersFromQuery, filtersToQuery } from './filters';
 import type { PhotoFilters } from './types';
 
 /**
- * Native: there is no address bar, so the filters are kept in device storage
- * and restored the next time the app opens. (filterPersistence.web.ts is the
- * web version, which uses the URL instead.)
+ * The filters live in the address bar, so a reload, the back button and
+ * a copied link all carry them. Only the gallery's own address ("/") is read
+ * or written; other screens are left alone.
  */
 
-const STORAGE_KEY = 'photoGallery.filters.v1';
+const GALLERY_PATH = '/';
 
-/** Not known until storage has been read; see loadStoredFilters. */
-export const initialFilters: PhotoFilters | null = null;
+const onGallery = () =>
+  typeof window !== 'undefined' && window.location.pathname === GALLERY_PATH;
 
-/** Storage is asynchronous, so the first fetch waits for loadStoredFilters. */
-export const filtersKnownAtStart = false;
+/** Known as soon as the page loads, so the first request is already filtered. */
+export const initialFilters: PhotoFilters | null = onGallery()
+  ? filtersFromQuery(window.location.search)
+  : null;
 
-export async function loadStoredFilters(): Promise<PhotoFilters | null> {
-  try {
-    const stored = await AsyncStorage.getItem(STORAGE_KEY);
-    return stored === null ? null : filtersFromQuery(stored);
-  } catch {
-    return null;
-  }
-}
-
+/**
+ * Puts the filters in the address bar. `push` adds a history entry (Back
+ * returns to the previous filters); `replace` rewrites the current one.
+ */
 export function saveFilters(
   filters: PhotoFilters,
-  _mode: 'push' | 'replace',
+  mode: 'push' | 'replace',
 ): void {
-  AsyncStorage.setItem(STORAGE_KEY, filtersToQuery(filters)).catch(() => {});
+  if (!onGallery()) return;
+  const query = filtersToQuery(filters);
+  const current = window.location.search.replace(/^\?/, '');
+  if (query === current) return;
+  const url = `${GALLERY_PATH}${query ? `?${query}` : ''}${window.location.hash}`;
+  // Keep the router's own history state so it still recognizes the entry.
+  if (mode === 'push') window.history.pushState(window.history.state, '', url);
+  else window.history.replaceState(window.history.state, '', url);
 }
 
-/** No Back/Forward through filters on native. */
+/** Calls back with the filters whenever Back/Forward lands on the gallery. */
 export function onFiltersNavigated(
-  _callback: (filters: PhotoFilters) => void,
+  callback: (filters: PhotoFilters) => void,
 ): () => void {
-  return () => {};
+  if (typeof window === 'undefined') return () => {};
+  const handler = () => {
+    if (onGallery()) callback(filtersFromQuery(window.location.search));
+  };
+  window.addEventListener('popstate', handler);
+  return () => window.removeEventListener('popstate', handler);
 }

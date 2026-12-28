@@ -9,7 +9,7 @@ const db = createDb(config.DATABASE_URL);
 export const router = Router();
 
 // GET /api/people/labels — distinct labels in use with face counts, for the
-// People filter sidebar. If two clusters share a label (after labeling or
+// People filter. If two clusters share a label (after labeling or
 // merging in offline-processing), counts are summed.
 //
 // The serving app is read-only: face detection, clustering, and the labeling /

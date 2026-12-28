@@ -60,7 +60,6 @@ export async function processImage(
   sourceDir: string,
   outputDir: string,
   thumbnailDir: string,
-  fileTransferMode: 'copy' | 'cut',
   knownHashes: ReadonlySet<string>,
 ): Promise<PhotoRecord | null> {
   const filename = path.basename(imagePath);
@@ -104,9 +103,6 @@ export async function processImage(
   // Transfer original to output with hash-based name (optionally downscaled
   // per images.full.maxDimension). Returns new metadata only when re-encoded.
   const transferred = await transferFullImage(imagePath, outputImagePath);
-  if (fileTransferMode === 'cut') {
-    await fs.unlink(imagePath);
-  }
   const outWidth = transferred?.width ?? width;
   const outHeight = transferred?.height ?? height;
   const outSize = transferred?.size ?? size;
@@ -145,7 +141,6 @@ export async function processVideo(
   sourceDir: string,
   outputDir: string,
   thumbnailDir: string,
-  fileTransferMode: 'copy' | 'cut',
   knownHashes: ReadonlySet<string>,
   onProgress: (fraction: number) => void,
 ): Promise<PhotoRecord | null> {
@@ -177,7 +172,6 @@ export async function processVideo(
     const blurhash = await generateBlurhash(frame);
 
     await fs.copyFile(converted, path.join(outputDir, videoFilename));
-    if (fileTransferMode === 'cut') await fs.unlink(videoPath);
 
     const tags = deriveTagsFromPath(videoPath, sourceDir);
     return {

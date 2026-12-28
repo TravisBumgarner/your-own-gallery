@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
+import { config } from '../config.js';
 
 export const router = Router();
 
@@ -14,12 +15,6 @@ const loginLimiter = rateLimit({
 
 router.post('/auth/login', loginLimiter, (req, res) => {
   const { password } = req.body;
-  const appPassword = process.env.APP_PASSWORD;
-
-  if (!appPassword) {
-    res.status(500).json({ error: 'APP_PASSWORD not configured' });
-    return;
-  }
 
   if (typeof password !== 'string') {
     res.status(400).json({ error: 'Password is required' });
@@ -30,7 +25,7 @@ router.post('/auth/login', loginLimiter, (req, res) => {
   const passwordHash = crypto.createHash('sha256').update(password).digest();
   const appPasswordHash = crypto
     .createHash('sha256')
-    .update(appPassword)
+    .update(config.APP_PASSWORD)
     .digest();
 
   const isValid = crypto.timingSafeEqual(passwordHash, appPasswordHash);

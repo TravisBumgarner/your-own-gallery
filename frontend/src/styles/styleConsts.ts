@@ -3,7 +3,6 @@ export const SPACING = {
   SMALL: 10,
   MEDIUM: 20,
   LARGE: 36,
-  HUGE: 48,
 } as const;
 
 export const FONT_SIZES = {
@@ -11,7 +10,6 @@ export const FONT_SIZES = {
   SMALL: 12,
   MEDIUM: 16,
   LARGE: 24,
-  HUGE: 32,
 } as const;
 
 // Colors, radii, borders and shadows all live in the theme system now —
@@ -19,10 +17,7 @@ export const FONT_SIZES = {
 
 export const FORM_MAX_WIDTH = 400;
 
-// Sizes for the shared components in components/ui. The phone sizes here
-// were first drawn at 44px targets and 16-17px text, then cut by a quarter
-// because too little fit on screen. The compact sizes are the desktop
-// sidebar's.
+// Heights of the shared components in components/ui, in px.
 export const TOUCH = {
   TARGET: 33,
   ROW: 39,
@@ -39,5 +34,4 @@ export const TEXT_SIZES = {
   lead: 13,
   title: 14,
   heading: 24,
-  display: 32,
 } as const;

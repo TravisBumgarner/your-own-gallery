@@ -25,8 +25,6 @@ export interface StorageBackend {
 
 /** Canonical key layout in the backend. Both halves agree on these. */
 export const KEYS = {
-  image: (originalPath: string) => `images/${originalPath}`,
-  thumbnail: (thumbnailPath: string) => thumbnailPath, // already "thumbnails/.."
   labels: () => 'labels.json',
   /** The fat ingestion DB (with embeddings) — the durable artifact a fresh
    * machine pulls to rebuild without re-running the vision models. */

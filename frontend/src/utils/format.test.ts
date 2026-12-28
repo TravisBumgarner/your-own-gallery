@@ -76,6 +76,12 @@ describe('range labels', () => {
     expect(formatApertureRange(1.8, 4)).toBe('f/1.8–f/4');
   });
 
+  it('names a single value once', () => {
+    expect(formatIsoRange(400, 400)).toBe('ISO 400');
+    expect(formatFocalLengthRange(35, 35)).toBe('35mm');
+    expect(formatApertureRange(2.8, 2.8)).toBe('f/2.8');
+  });
+
   it('says so when only one end is set', () => {
     expect(formatIsoRange(400, undefined)).toBe('ISO 400+');
     expect(formatFocalLengthRange(undefined, 300)).toBe('Up to 300mm');

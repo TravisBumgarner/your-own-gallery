@@ -30,10 +30,8 @@ export interface BottomBarItem {
 
 /** What a screen can ask of the bar besides its left-side items. */
 export interface BottomBarOptions {
-  /** Hide the bar, e.g. while a bottom sheet covers where it sits. */
+  /** Hide the bar, e.g. while the phone's filter panel covers it. */
   hidden?: boolean;
-  /** Adds a Settings entry to the menu that opens this screen's settings. */
-  onOpenSettings?: () => void;
 }
 
 interface BottomBarContextValue {
@@ -86,7 +84,7 @@ export function useBottomBarOptions(): BottomBarOptions {
 /**
  * Publish this screen's bar options. Pass a memoized object. Unlike the
  * items, these are cleared when the screen goes away, so one screen's hidden
- * bar or Settings entry never leaks onto the next.
+ * bar never leaks onto the next.
  */
 export function useSetBottomBarOptions(options: BottomBarOptions) {
   const setOptions = useContext(BottomBarContext)?.setOptions;

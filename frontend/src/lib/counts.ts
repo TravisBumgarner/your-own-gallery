@@ -16,12 +16,11 @@ import type { FilterCounts, PhotoFilters } from './types';
 export function useFilterCounts(
   filters: PhotoFilters,
   enabled: boolean,
-): { counts: FilterCounts | null; stale: boolean; failed: boolean } {
+): { counts: FilterCounts | null; stale: boolean } {
   const [reply, setReply] = useState<{
     query: string;
     counts: FilterCounts;
   } | null>(null);
-  const [failed, setFailed] = useState(false);
   // Sort and AI search only reorder results, so they don't affect counts.
   const query = filtersToQuery({
     ...filters,
@@ -42,17 +41,14 @@ export function useFilterCounts(
       })
       .then((data: FilterCounts) => {
         setReply({ query, counts: data });
-        setFailed(false);
       })
-      .catch((error) => {
-        if (error?.name !== 'AbortError') setFailed(true);
-      });
+      // The options still work without counts, so a failure shows nothing.
+      .catch(() => {});
     return () => controller.abort();
   }, [query, enabled]);
 
   return {
     counts: reply?.counts ?? null,
     stale: reply !== null && reply.query !== query,
-    failed,
   };
 }

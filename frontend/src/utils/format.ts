@@ -106,12 +106,13 @@ export function formatPhotoCount(count: number): string {
  * "Up to 70mm" (no lower limit). `one` formats a single value; `both`, when
  * given, formats the pair (so a prefix isn't repeated: "ISO 400–1600").
  */
-export function formatRange(
+function formatRange(
   min: number | undefined,
   max: number | undefined,
   one: (value: number) => string,
   both: (min: number, max: number) => string = (a, b) => `${one(a)}–${one(b)}`,
 ): string {
+  if (min !== undefined && min === max) return one(min);
   if (min !== undefined && max !== undefined) return both(min, max);
   if (min !== undefined) return `${one(min)}+`;
   if (max !== undefined) return `Up to ${one(max)}`;

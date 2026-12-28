@@ -1,12 +1,5 @@
-import { File, Paths } from 'expo-file-system';
-import * as MediaLibrary from 'expo-media-library';
-import * as Sharing from 'expo-sharing';
-
 import { imageUrl } from './api';
 import type { Photo } from './types';
-
-// Native implementation — web builds resolve download.web.ts instead, because
-// expo-media-library has no web support and throws at import time there.
 
 /** `originalPath` is a bare filename, but guard against stray path segments. */
 function fileNameFor(photo: Photo): string {
@@ -14,44 +7,30 @@ function fileNameFor(photo: Photo): string {
   return base && base.length > 0 ? base : `photo-${photo.id}.jpg`;
 }
 
-async function shareFallback(uri: string): Promise<void> {
-  if (!(await Sharing.isAvailableAsync())) {
-    throw new Error('Could not save this photo');
-  }
-  await Sharing.shareAsync(uri);
-}
-
 /**
  * Save the full-resolution original.
  *
- * `/images` sits behind the session cookie, which iOS's shared cookie
- * storage attaches to the download for us. The file lands in the cache
- * directory (system-reclaimable) and is then added to the photo library.
- *
- * Falls back to the share sheet whenever the library can't take it — the user
- * declined the permission prompt, or the original is a format Photos rejects
- * (raw/TIFF originals do exist in this library). The share sheet always has
- * somewhere to put the file, so a fallback beats an error.
+ * Fetched as a blob rather than pointed at with a plain `<a download>`,
+ * because in local dev the backend is a different origin — browsers ignore the
+ * download attribute cross-origin and navigate to the image instead.
  */
 export async function downloadPhoto(photo: Photo): Promise<void> {
   const url = imageUrl(photo.originalPath);
-  const name = fileNameFor(photo);
-
-  const file = await File.downloadFileAsync(url, new File(Paths.cache, name), {
-    idempotent: true,
+  const res = await fetch(url, {
+    // The site sends this on to R2, which refuses requests with cookies. Only
+    // local dev, where the backend is another origin, has to ask for them.
+    credentials: url.startsWith('/') ? 'same-origin' : 'include',
+    // A copy cached for display can't be read by scripts.
+    cache: 'no-store',
   });
-
-  // writeOnly: adding to the library never needs to read the user's photos, and
-  // the write-only prompt is the less alarming one.
-  const permission = await MediaLibrary.requestPermissionsAsync(true);
-  if (!permission.granted) {
-    await shareFallback(file.uri);
-    return;
-  }
-
-  try {
-    await MediaLibrary.Asset.create(file.uri);
-  } catch {
-    await shareFallback(file.uri);
-  }
+  if (!res.ok) throw new Error(`Download failed (${res.status})`);
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = fileNameFor(photo);
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
 }

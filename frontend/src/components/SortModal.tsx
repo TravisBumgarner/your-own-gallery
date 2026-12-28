@@ -1,24 +1,30 @@
 import { MaterialIcons } from '@expo/vector-icons';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 
+import { SORT_OPTIONS } from '../lib/filters';
+import {
+  getAutoColumnCount,
+  MAX_COLUMNS,
+  MIN_COLUMNS,
+  setColumnCount,
+  useSetting,
+} from '../lib/settings';
 import type { PhotoFilters } from '../lib/types';
 import { FONT_SIZES, SPACING } from '../styles/styleConsts';
 import { useTheme } from '../styles/useTheme';
+import { AppText, Button, IconButton, Row } from './ui';
 
 interface SortModalProps {
   sortBy: string;
   sortOrder: 'asc' | 'desc';
   onChange: (changed: Partial<PhotoFilters>) => void;
 }
-
-const SORT_OPTIONS = [
-  { value: 'dateCaptured', label: 'Date taken' },
-  { value: 'createdAt', label: 'Date added' },
-  { value: 'filename', label: 'Filename' },
-  { value: 'iso', label: 'ISO' },
-  { value: 'aperture', label: 'Aperture' },
-  { value: 'camera', label: 'Camera' },
-];
 
 export default function SortModal({
   sortBy,
@@ -37,35 +43,22 @@ export default function SortModal({
         {SORT_OPTIONS.map((option) => {
           const selected = sortBy === option.value;
           return (
-            <Pressable
+            <Row
               key={option.value}
+              label={option.label}
+              selected={selected}
+              trailing={
+                selected ? (
+                  <MaterialIcons
+                    name="check"
+                    size={16}
+                    color={palette.primary}
+                  />
+                ) : null
+              }
               onPress={() => onChange({ sortBy: option.value })}
-              style={({ pressed }) => [
-                styles.row,
-                {
-                  borderRadius: theme.radius.control,
-                  backgroundColor: selected
-                    ? palette.surfaceElevated
-                    : 'transparent',
-                  opacity: pressed ? 0.6 : 1,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.rowLabel,
-                  {
-                    color: selected ? palette.primary : palette.textPrimary,
-                    fontWeight: selected ? '600' : 'normal',
-                  },
-                ]}
-              >
-                {option.label}
-              </Text>
-              {selected ? (
-                <MaterialIcons name="check" size={16} color={palette.primary} />
-              ) : null}
-            </Pressable>
+              style={ROW_PADDING}
+            />
           );
         })}
       </View>
@@ -91,7 +84,45 @@ export default function SortModal({
           />
         </View>
       </View>
+
+      <View style={[styles.footer, { borderTopColor: palette.divider }]}>
+        <Text style={[styles.eyebrow, { color: palette.textSecondary }]}>
+          COLUMNS
+        </Text>
+        <ColumnControl />
+      </View>
     </>
+  );
+}
+
+/** How many photos across. Phones pinch the grid instead. */
+function ColumnControl() {
+  const { width } = useWindowDimensions();
+  const chosen = useSetting((s) => s.columnCount);
+  const columns = chosen ?? getAutoColumnCount(width);
+  return (
+    <View style={styles.columnRow}>
+      <IconButton
+        icon="remove"
+        label="Fewer columns"
+        onPress={() => setColumnCount(columns - 1)}
+        disabled={columns <= MIN_COLUMNS}
+      />
+      <AppText>{columns}</AppText>
+      <IconButton
+        icon="add"
+        label="More columns"
+        onPress={() => setColumnCount(columns + 1)}
+        disabled={columns >= MAX_COLUMNS}
+      />
+      {chosen !== null ? (
+        <Button
+          label="Auto"
+          variant="text"
+          onPress={() => setColumnCount(null)}
+        />
+      ) : null}
+    </View>
   );
 }
 
@@ -141,6 +172,13 @@ function DirectionButton({
   );
 }
 
+// Lines the rows up with the headings, less the row's own 3px edge. A plain
+// object, because on web the row's own padding beats a StyleSheet one.
+const ROW_PADDING = {
+  paddingLeft: SPACING.MEDIUM - 3,
+  paddingRight: SPACING.MEDIUM,
+};
+
 const styles = StyleSheet.create({
   eyebrow: {
     fontSize: FONT_SIZES.TINY,
@@ -153,22 +191,19 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.TINY,
     paddingBottom: SPACING.SMALL,
   },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: SPACING.MEDIUM,
-    paddingVertical: SPACING.SMALL,
-  },
-  rowLabel: {
-    flex: 1,
-    fontSize: FONT_SIZES.SMALL,
-  },
   footer: {
     borderTopWidth: 1,
     paddingBottom: SPACING.MEDIUM,
   },
   directionRow: {
     flexDirection: 'row',
+    gap: SPACING.SMALL,
+    paddingHorizontal: SPACING.MEDIUM,
+    paddingTop: SPACING.SMALL,
+  },
+  columnRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: SPACING.SMALL,
     paddingHorizontal: SPACING.MEDIUM,
     paddingTop: SPACING.SMALL,

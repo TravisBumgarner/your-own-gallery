@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { FlatList, StyleSheet, View } from 'react-native';
+import { FlatList, StyleSheet } from 'react-native';
 
 import {
   type ListFilterKey,
@@ -7,7 +7,7 @@ import {
   toggleFilterValue,
 } from '../../lib/filters';
 import { formatCameraName } from '../../utils/format';
-import { AppText, IconButton, Row } from '../ui';
+import { AppText, PanelHeader, Row } from '../ui';
 import SheetTextField from './SheetTextField';
 import { optionState, type SheetData } from './sheetData';
 
@@ -109,20 +109,17 @@ export default function OptionListView({
 
   return (
     <>
-      <View style={styles.header}>
-        <IconButton
-          icon="arrow-back"
-          label="Back to all filters"
-          onPress={onBack}
-          size={36}
-          iconSize={16}
-        />
-        <SheetTextField
-          value={text}
-          onChangeText={setText}
-          placeholder={config.placeholder}
-        />
-      </View>
+      <PanelHeader
+        title={
+          <SheetTextField
+            value={text}
+            onChangeText={setText}
+            placeholder={config.placeholder}
+          />
+        }
+        onBack={onBack}
+        backLabel="Back to all filters"
+      />
       <FlatList
         data={shown}
         keyExtractor={(option) => option.value}
@@ -163,14 +160,6 @@ export default function OptionListView({
 }
 
 const styles = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingLeft: 3,
-    paddingRight: 12,
-    paddingBottom: 9,
-  },
   list: {
     flex: 1,
   },

@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import {
   addFilterValue,
+  clearFilterRows,
   clearFilters,
+  countFilterRows,
   DEFAULT_FILTERS,
   filtersFromQuery,
   filtersToQuery,
-  hasActiveFilters,
   isOptionDisabled,
   listValues,
   normalizeFilters,
@@ -133,16 +134,6 @@ describe('one date filter', () => {
     });
   });
 
-  it('replaces the older month and day multi-select', () => {
-    const filters = setDateRange(
-      { ...SORT, selectedMonths: '2024-06', selectedDates: '2024-06-10' },
-      '2026-12-05',
-      '2026-12-05',
-    );
-    expect(filters.selectedMonths).toBeUndefined();
-    expect(filters.selectedDates).toBeUndefined();
-  });
-
   it('clearing it removes both ends', () => {
     const filters = setDateRange(
       { ...SORT, startDate: '2026-12-05', endDate: '2026-12-18', dogs: 'Nira' },
@@ -165,12 +156,32 @@ describe('clearing', () => {
     expect(filters).toEqual({ sortBy: 'camera', sortOrder: 'asc' });
   });
 
-  it('knows whether anything is filtered', () => {
-    expect(hasActiveFilters(DEFAULT_FILTERS)).toBe(false);
-    expect(hasActiveFilters({ sortBy: 'camera', sortOrder: 'asc' })).toBe(
-      false,
-    );
-    expect(hasActiveFilters({ ...SORT, dogs: 'Nira' })).toBe(true);
+  it('counts filled rows of the Filters screen, not single filters', () => {
+    expect(countFilterRows(DEFAULT_FILTERS)).toBe(0);
+    expect(countFilterRows({ search: 'beach', folder: 'Trips' })).toBe(0);
+    expect(
+      countFilterRows({ orientation: 'landscape', aspectRatio: '3:2' }),
+    ).toBe(1);
+    expect(
+      countFilterRows({ people: 'Alice,Ben', startDate: '2024-06-01' }),
+    ).toBe(2);
+  });
+
+  it('can empty the Filters screen but keep search, folder and sort', () => {
+    const kept = {
+      contentSearch: 'beach',
+      folder: 'Trips',
+      sortBy: 'camera',
+      sortOrder: 'asc',
+    } as const;
+    expect(
+      clearFilterRows({
+        ...kept,
+        people: 'Alice',
+        minIso: 400,
+        startDate: '2024-06-01',
+      }),
+    ).toEqual(kept);
   });
 });
 
@@ -230,6 +241,23 @@ describe('saving filters in a link', () => {
         'people=Alice&minIso=lots&mediaType=gif&sortBy=size&sortOrder=up&junk=1',
       ),
     ).toEqual({ ...SORT, people: 'Alice' });
+  });
+
+  it('drops shapes, dates and numbers that make no sense', () => {
+    expect(
+      filtersFromQuery(
+        'orientation=banana&aspectRatio=0:0&startDate=junk&endDate=2024-02-30&minIso=%20',
+      ),
+    ).toEqual(SORT);
+    expect(
+      filtersFromQuery(
+        'orientation=portrait,banana&endDate=2024-13-01&startDate=2024-02-29',
+      ),
+    ).toEqual({
+      ...SORT,
+      orientation: 'portrait',
+      startDate: '2024-02-29',
+    });
   });
 
   it('an empty link is the default view', () => {

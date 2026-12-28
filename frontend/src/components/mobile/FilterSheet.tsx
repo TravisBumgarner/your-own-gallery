@@ -1,4 +1,3 @@
-import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
   type SharedValue,
@@ -6,22 +5,16 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useCatalogState } from '../../lib/catalog';
 import { useFilterCounts } from '../../lib/counts';
-import { clearFilters, hasActiveFilters } from '../../lib/filters';
+import { clearFilterRows, countFilterRows } from '../../lib/filters';
 import { useKeyboardInset } from '../../lib/keyboard';
 import type { PhotoFilters } from '../../lib/types';
 import { TOUCH } from '../../styles/styleConsts';
 import { useTheme } from '../../styles/useTheme';
 import { formatPhotoCount } from '../../utils/format';
-import { AppText, Button, IconButton } from '../ui';
-import DatesView from './DatesView';
-import FiltersView, { type FilterRowKey } from './FiltersView';
-import FoldersView from './FoldersView';
-import OptionListView from './OptionListView';
-import RangeValueView from './RangeValueView';
-import SearchView from './SearchView';
-import type { SheetData, SheetView } from './sheetData';
+import { Button, IconButton } from '../ui';
+import FilterViews from '../filters/FilterViews';
+import type { SheetView } from '../filters/sheetData';
 
 interface FilterSheetProps {
   view: SheetView;
@@ -43,6 +36,8 @@ interface FilterSheetProps {
   progress: SharedValue<number>;
   /** The grid's own count, shown until the sheet's counts arrive. */
   fallbackTotal: number | null;
+  /** Show only the filters the stats page has. */
+  forStats?: boolean;
 }
 
 /**
@@ -60,35 +55,17 @@ export default function FilterSheet({
   onFiltersUpdate,
   progress,
   fallbackTotal,
+  forStats = false,
 }: FilterSheetProps) {
   const theme = useTheme();
   const { colors } = theme;
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardInset();
-  const { catalog, status, retry } = useCatalogState();
   const { counts, stale: countsStale } = useFilterCounts(filters, true);
 
-  const data = useMemo<SheetData | null>(
-    () =>
-      catalog
-        ? {
-            filters,
-            counts,
-            countsStale,
-            catalog,
-            apply: onFiltersChange,
-            update: onFiltersUpdate,
-          }
-        : null,
-    [filters, counts, countsStale, catalog, onFiltersChange, onFiltersUpdate],
-  );
-
-  // People starts open: it is the commonest way in.
-  const [openRow, setOpenRow] = useState<FilterRowKey | null>('people');
   const panelName =
     view === 'search' ? 'Search' : view === 'folders' ? 'Folders' : 'Filters';
   const total = counts?.total ?? fallbackTotal;
-  const backToFind = () => onViewChange('find');
 
   const motionStyle = useAnimatedStyle(() => ({
     opacity: progress.value,
@@ -110,56 +87,17 @@ export default function FilterSheet({
         },
       ]}
     >
-      <View
-        style={[
-          styles.body,
-          // Lists of rows start at the very top; screens that open with a
-          // text box or a back button sit a little below the edge.
-          view !== 'find' && view !== 'folders' && styles.bodyInset,
-        ]}
-      >
-        {data ? (
-          view === 'search' ? (
-            <SearchView data={data} onDone={onClose} />
-          ) : view === 'find' ? (
-            <FiltersView
-              data={data}
-              onOpenView={onViewChange}
-              openRow={openRow}
-              onOpenRowChange={setOpenRow}
-            />
-          ) : view === 'dates' ? (
-            <DatesView data={data} onBack={backToFind} />
-          ) : view === 'folders' ? (
-            <FoldersView data={data} />
-          ) : view === 'iso' ||
-            view === 'aperture' ||
-            view === 'focalLength' ? (
-            <RangeValueView
-              // A fresh list (and scroll position) per setting.
-              key={view}
-              data={data}
-              kind={view}
-              onBack={backToFind}
-            />
-          ) : (
-            <OptionListView data={data} kind={view} onBack={backToFind} />
-          )
-        ) : status === 'failed' ? (
-          <View style={styles.message}>
-            <AppText variant="body">
-              Couldn’t load the people, keywords and cameras in your library.
-            </AppText>
-            <Button label="Try again" size="touch" onPress={retry} />
-          </View>
-        ) : (
-          <View style={styles.message}>
-            <AppText variant="body" tone="secondary">
-              Loading…
-            </AppText>
-          </View>
-        )}
-      </View>
+      <FilterViews
+        view={view}
+        onViewChange={onViewChange}
+        filters={filters}
+        onFiltersChange={onFiltersChange}
+        onFiltersUpdate={onFiltersUpdate}
+        counts={counts}
+        countsStale={countsStale}
+        onSearchDone={onClose}
+        forStats={forStats}
+      />
 
       <View
         style={[
@@ -182,12 +120,12 @@ export default function FilterSheet({
           stretch
           onPress={onClose}
         />
-        {hasActiveFilters(filters) ? (
+        {countFilterRows(filters) > 0 ? (
           <Button
             label="Clear filters"
             variant="text"
             size="touch"
-            onPress={() => onFiltersChange(clearFilters(filters))}
+            onPress={() => onFiltersChange(clearFilterRows(filters))}
           />
         ) : null}
         <IconButton
@@ -207,19 +145,6 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     zIndex: 200,
-  },
-  body: {
-    flex: 1,
-    minHeight: 0,
-  },
-  bodyInset: {
-    paddingTop: 9,
-  },
-  message: {
-    flex: 1,
-    alignItems: 'flex-start',
-    gap: 9,
-    padding: 12,
   },
   footer: {
     flexDirection: 'row',

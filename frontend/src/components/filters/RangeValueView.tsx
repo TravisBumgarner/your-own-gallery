@@ -12,7 +12,7 @@ import {
 } from '../../lib/rangePick';
 import type { PhotoFilters } from '../../lib/types';
 import { TOUCH } from '../../styles/styleConsts';
-import { AppText, Button, IconButton, Row } from '../ui';
+import { AppText, Button, PanelHeader, Row } from '../ui';
 import SheetTextField from './SheetTextField';
 import type { SheetData } from './sheetData';
 
@@ -81,14 +81,17 @@ export default function RangeValueView({
   const config = CONFIG[kind];
   const listRef = useRef<FlatList<number>>(null);
   const [jumpText, setJumpText] = useState('');
-  // The value just tapped, which a second tap stretches into a range.
-  const [pending, setPending] = useState<number | null>(null);
+  const [firstTap, setPending] = useState<number | null>(null);
 
   const range: PickedRange = {
     min: filters[config.minKey] as number | undefined,
     max: filters[config.maxKey] as number | undefined,
   };
   const hasRange = range.min !== undefined || range.max !== undefined;
+  // The value just tapped, which a second tap stretches into a range. It only
+  // counts while it is still the filter, which Clear filters may have emptied.
+  const pending =
+    range.min === firstTap && range.max === firstTap ? firstTap : null;
 
   // The list is the whole library's values, so it doesn't reshuffle as other
   // filters change; the counts beside them do follow the other filters.
@@ -135,25 +138,21 @@ export default function RangeValueView({
 
   return (
     <>
-      <View style={styles.header}>
-        <IconButton
-          icon="arrow-back"
-          label="Back to all filters"
-          onPress={onBack}
-          size={36}
-        />
-        <AppText variant="title" numberOfLines={1} style={styles.title}>
-          {summary}
-        </AppText>
-        {hasRange ? (
-          <Button
-            label="Any"
-            variant="text"
-            size="touch"
-            onPress={() => set({}, null)}
-          />
-        ) : null}
-      </View>
+      <PanelHeader
+        title={summary}
+        onBack={onBack}
+        backLabel="Back to all filters"
+        action={
+          hasRange ? (
+            <Button
+              label="Any"
+              variant="text"
+              size="touch"
+              onPress={() => set({}, null)}
+            />
+          ) : null
+        }
+      />
 
       <View style={styles.tools}>
         <SheetTextField
@@ -232,18 +231,6 @@ export default function RangeValueView({
 }
 
 const styles = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    minHeight: 36,
-    paddingHorizontal: 3,
-    paddingBottom: 6,
-  },
-  title: {
-    flex: 1,
-    minWidth: 0,
-  },
   tools: {
     flexDirection: 'row',
     alignItems: 'center',

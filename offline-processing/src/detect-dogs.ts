@@ -246,7 +246,7 @@ async function main() {
     process.exit(1);
   }
 
-  // Don't exit 0 if anything failed — otherwise the caller (oi) treats a fully
+  // Don't exit 0 if anything failed — otherwise ingest-and-sync treats a fully
   // failed run as success and the pipeline keeps going.
   if (failed > 0) {
     console.error(`\n${failed} image(s) failed — exiting non-zero.`);

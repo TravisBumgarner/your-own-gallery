@@ -19,8 +19,7 @@ interface CollapsibleProps {
  * current state, so there is no animation on first mount.
  *
  * Content is NOT rendered until the first expand — sections that were never
- * opened cost nothing (the filter sidebar's calendar alone is thousands of
- * elements when mounted collapsed). After the first expand it stays mounted
+ * opened cost nothing. After the first expand it stays mounted
  * (off an absolutely-positioned measuring layer) so collapsing can animate
  * and re-opening is instant.
  */

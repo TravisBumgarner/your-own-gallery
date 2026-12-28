@@ -3,22 +3,12 @@ import React from 'react';
 import { render } from 'ink';
 import { App } from './App.js';
 import { resetCleanup, stopServices } from './cleanup.js';
-import { ensureConfig, migrateConfig } from './configFiles.js';
+import { ensureConfig } from './configFiles.js';
 import { killAll } from './exec.js';
 
 // Tell pipeline tasks they're driven by this UI, so progress.ts emits structured
 // status/summary lines the Runner renders (instead of plain-text logging).
 process.env.PG_UI = '1';
-
-// Fix configs written under the old Docker model (host.docker.internal → localhost).
-if (migrateConfig()) {
-  console.log('Updated your saved settings.');
-}
-
-ensureConfig();
-
-// Clear any stale services marker so shutdown only stops what THIS run starts.
-resetCleanup();
 
 const args = process.argv.slice(2);
 
@@ -26,12 +16,17 @@ if (args.includes('--help') || args.includes('-h')) {
   console.log(`ingest-and-sync — Your Own Gallery orchestrator
 
 Usage:
-  ./ingest-and-sync            Run the Source → Process → Sync wizard
+  ./ingest-and-sync            Import, process and publish photos
   ./ingest-and-sync --help     Show this help
 
 Your answers are remembered — just press enter through them.`);
   process.exit(0);
 }
+
+ensureConfig();
+
+// Clear any stale services marker so shutdown only stops what THIS run starts.
+resetCleanup();
 
 // Graceful shutdown: whatever ends the app — a finished run, a failed step, a
 // signal, or an uncaught error — first tears down every spawned task (the

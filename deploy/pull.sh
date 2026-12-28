@@ -28,6 +28,14 @@ SSH="ssh $KEYOPT -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=
 LOCAL_OUT="$ROOT/data/out"
 # Its date is when the gallery here was last verified. The app reads it.
 VERIFIED="$ROOT/data/.gallery-verified"
+
+# Downloading over a finished gallery would lose work, so stop and say how to
+# start from the site's copy instead.
+site_is_newer() {
+  echo "✖ The site has newer work (version $1) than this computer (version $2)."
+  echo "  Rename the data/ folder and run again to download the current gallery."
+  exit 1
+}
 SUMMARY="@@PG_SUMMARY@@"
 STATUS="@@PG_STATUS@@"
 
@@ -44,9 +52,7 @@ if [ "${1:-}" = "--check" ]; then
     SERVER_GEN="$($SSH "$REMOTE" "cat '$REMOTE_DIR/data/out/db/fat-generation' 2>/dev/null || echo 0" | tr -d '[:space:]')"
     LOCAL_GEN="$(cat "$LOCAL_OUT/db/fat-generation" 2>/dev/null || echo 0)"
     if [ "$SERVER_GEN" -gt "$LOCAL_GEN" ]; then
-      echo "✖ The site has newer photos than this computer. Quit, start again, and"
-      echo "  say yes to checking the gallery."
-      exit 1
+      site_is_newer "$SERVER_GEN" "$LOCAL_GEN"
     fi
   fi
   (cd offline-processing && npx tsx src/media.ts check)
@@ -71,9 +77,7 @@ console.log(photos ? (get(\"SELECT value AS v FROM meta WHERE key = 'generation'
 ")"
 
 if [ "$LOCAL_GEN" != "none" ] && [ "$SERVER_GEN" != "none" ] && [ "$SERVER_GEN" -gt "$LOCAL_GEN" ]; then
-  echo "✖ The site has newer work (version $SERVER_GEN) than this computer (version $LOCAL_GEN)."
-  echo "  Rename the data/ folder and run again to download the current gallery."
-  exit 1
+  site_is_newer "$SERVER_GEN" "$LOCAL_GEN"
 fi
 
 if [ "$SERVER_GEN" = "none" ]; then

@@ -1,6 +1,12 @@
 import { Redirect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import {
   SafeAreaView,
   useSafeAreaInsets,
@@ -8,19 +14,29 @@ import {
 import type { StatsFilters, StatsResponse } from 'shared/types';
 
 import { describeFilters } from '../components/ActiveFilterChips';
+import { useMountTransition } from '../components/AnimatedDialog';
 import { BOTTOM_BAR_CLEARANCE } from '../components/BottomBar';
-import SlidePanel from '../components/SlidePanel';
+import FilterSidebar from '../components/filters/FilterSidebar';
+import type { SheetView } from '../components/filters/sheetData';
+import FilterSheet from '../components/mobile/FilterSheet';
+import SlidePanel, { MOBILE_BREAKPOINT } from '../components/SlidePanel';
 import StatsCharts from '../components/StatsCharts';
-import StatsFiltersBar from '../components/StatsFilters';
-import StatsSettingsPanel from '../components/StatsSettingsPanel';
 import { AppText, Button, Chip } from '../components/ui';
 import { useAuth } from '../lib/auth';
-import { type BottomBarItem, useSetBottomBarItems } from '../lib/bottomBar';
-import { getFilters, setFilters as setGalleryFilters } from '../lib/filterStore';
+import {
+  type BottomBarItem,
+  useSetBottomBarItems,
+  useSetBottomBarOptions,
+} from '../lib/bottomBar';
+import {
+  getFilters,
+  setFilters as setGalleryFilters,
+} from '../lib/filterStore';
 import { fetchStats } from '../lib/stats';
 import { type Mark, narrowFilters } from '../lib/statsMarks';
+import type { PhotoFilters } from '../lib/types';
 import { SPACING } from '../styles/styleConsts';
-import { usePalette } from '../styles/usePalette';
+import { useTheme } from '../styles/useTheme';
 
 /** Past this the charts only get stretched. */
 const MAX_CONTENT_WIDTH = 1200;
@@ -30,18 +46,22 @@ const MAX_CONTENT_WIDTH = 1200;
 let lastFilters: StatsFilters = {};
 
 export default function StatsScreen() {
-  const palette = usePalette();
+  const theme = useTheme();
+  const palette = theme.colors;
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { isAuthenticated } = useAuth();
 
-  // `panel` keeps its last value while the sidebar animates closed, so the
-  // exit doesn't flash the other panel's content; only `open` flips on close.
-  const [panelState, setPanelState] = useState<{
-    panel: 'filters' | 'settings';
-    open: boolean;
-  }>({ panel: 'filters', open: false });
-  const activePanel = panelState.open ? panelState.panel : null;
+  const isMobile = useWindowDimensions().width < MOBILE_BREAKPOINT;
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  // Which screen of the phone's filter panel is showing.
+  const [sheetView, setSheetView] = useState<SheetView>('find');
+  const sheetOpen = isMobile && filtersOpen;
+  const sheet = useMountTransition(
+    sheetOpen,
+    theme.motion.base,
+    theme.motion.fast,
+  );
   const [filters, setFilters] = useState<StatsFilters>(lastFilters);
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -54,6 +74,7 @@ export default function StatsScreen() {
 
   const filtersKey = useMemo(() => JSON.stringify(filters), [filters]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: filtersKey stands for filters; attempt reruns it
   useEffect(() => {
     if (!isAuthenticated) return;
     const ac = new AbortController();
@@ -72,12 +93,26 @@ export default function StatsScreen() {
         if (!ac.signal.aborted) setLoading(false);
       });
     return () => ac.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated, filtersKey, attempt]);
 
   const handleChange = useCallback((changed: Partial<StatsFilters>) => {
     setFilters((prev) => ({ ...prev, ...changed }));
   }, []);
+
+  // The filter panel works on the gallery's filters, which also hold a sort.
+  const updateFromPanel = useCallback(
+    (change: (current: PhotoFilters) => PhotoFilters) =>
+      setFilters((prev) => {
+        const { sortBy, sortOrder, ...next } = change(prev);
+        return next;
+      }),
+    [],
+  );
+
+  const replaceFromPanel = useCallback(
+    (next: PhotoFilters) => updateFromPanel(() => next),
+    [updateFromPanel],
+  );
 
   const chips = describeFilters(filters);
 
@@ -99,16 +134,6 @@ export default function StatsScreen() {
     [filters, router],
   );
 
-  const togglePanel = useCallback(
-    (next: 'filters' | 'settings') =>
-      setPanelState((s) =>
-        s.open && s.panel === next
-          ? { ...s, open: false }
-          : { panel: next, open: true },
-      ),
-    [],
-  );
-
   // Publish this screen's actions into the shared bottom bar (left-justified).
   const barItems = useMemo<BottomBarItem[]>(
     () => [
@@ -116,20 +141,18 @@ export default function StatsScreen() {
         key: 'filters',
         icon: 'filter-list-alt',
         label: 'Filters',
-        active: activePanel === 'filters',
-        onPress: () => togglePanel('filters'),
-      },
-      {
-        key: 'settings',
-        icon: 'settings',
-        label: 'Settings',
-        active: activePanel === 'settings',
-        onPress: () => togglePanel('settings'),
+        active: filtersOpen,
+        onPress: () => {
+          setSheetView('find');
+          setFiltersOpen((open) => !open);
+        },
       },
     ],
-    [activePanel, togglePanel],
+    [filtersOpen],
   );
   useSetBottomBarItems(barItems);
+  // The phone panel covers the bar's spot, so the bar steps aside.
+  useSetBottomBarOptions(useMemo(() => ({ hidden: sheetOpen }), [sheetOpen]));
 
   if (!isAuthenticated) return <Redirect href="/login" />;
 
@@ -140,21 +163,18 @@ export default function StatsScreen() {
     >
       <View style={styles.body}>
         <SlidePanel
-          visible={panelState.open}
-          onClose={() => setPanelState((s) => ({ ...s, open: false }))}
-          title={panelState.panel === 'settings' ? 'Stats settings' : 'Filters'}
+          visible={filtersOpen && !isMobile}
+          onClose={() => setFiltersOpen(false)}
+          title="Filters"
         >
-          {panelState.panel === 'settings' ? (
-            <StatsSettingsPanel />
-          ) : (
-            <ScrollView style={{ flex: 1 }}>
-              <StatsFiltersBar
-                filters={filters}
-                onChange={handleChange}
-                palette={palette}
-              />
-            </ScrollView>
-          )}
+          <FilterSidebar
+            start="find"
+            forStats
+            open={filtersOpen && !isMobile}
+            filters={filters}
+            onFiltersChange={replaceFromPanel}
+            onFiltersUpdate={updateFromPanel}
+          />
         </SlidePanel>
 
         <ScrollView
@@ -219,6 +239,20 @@ export default function StatsScreen() {
           )}
         </ScrollView>
       </View>
+
+      {isMobile && sheet.mounted ? (
+        <FilterSheet
+          forStats
+          progress={sheet.progress}
+          view={sheetView}
+          onViewChange={setSheetView}
+          onClose={() => setFiltersOpen(false)}
+          filters={filters}
+          onFiltersChange={replaceFromPanel}
+          onFiltersUpdate={updateFromPanel}
+          fallbackTotal={stats?.totalPhotos ?? null}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }

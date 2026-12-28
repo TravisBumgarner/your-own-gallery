@@ -42,8 +42,6 @@ interface SlidePanelProps {
  * Standardized container shared by every toolbar overlay (Search, Filters,
  * Sort, Folders, Display). On large screens it slides in from the left as an
  * inline column that pushes content aside; on mobile it is a full-screen modal.
- * The theme decides whether the column sits flush (hairline divider) or floats
- * as a detached card (margin + radius + shadow).
  */
 export default function SlidePanel({
   visible,
@@ -64,11 +62,6 @@ export default function SlidePanel({
   // valid in this scope, so we apply them as padding inside the modal instead.
   const insets = useSafeAreaInsets();
 
-  const floating = theme.floatingPanels;
-  // A floating panel carries its own margin, so the animated outer width must
-  // include it for the panel to fully clear the viewport when closed.
-  const outerWidth = desktopWidth + (floating ? SPACING.SMALL * 2 : 0);
-
   // Desktop inline slide progress: drives both width and content fade.
   const progress = useSharedValue(visible ? 1 : 0);
 
@@ -81,7 +74,7 @@ export default function SlidePanel({
   }, [isMobile, visible, progress, theme.motion.base]);
 
   const outerStyle = useAnimatedStyle(() => ({
-    width: progress.value * outerWidth,
+    width: progress.value * desktopWidth,
   }));
   const innerStyle = useAnimatedStyle(() => ({
     opacity: progress.value,
@@ -93,7 +86,7 @@ export default function SlidePanel({
         style={[
           styles.header,
           {
-            backgroundColor: floating ? 'transparent' : palette.surface,
+            backgroundColor: palette.surface,
             borderBottomWidth: theme.hairline,
             borderBottomColor: palette.divider,
           },
@@ -144,26 +137,14 @@ export default function SlidePanel({
       style={[
         outerStyle,
         { overflow: 'hidden' },
-        !floating && {
+        {
           backgroundColor: palette.background,
           borderRightWidth: theme.hairline,
           borderRightColor: palette.divider,
         },
       ]}
     >
-      <Animated.View
-        style={[
-          innerStyle,
-          { width: desktopWidth, flex: 1 },
-          floating && {
-            margin: SPACING.SMALL,
-            borderRadius: theme.radius.panel,
-            backgroundColor: palette.surface,
-            boxShadow: theme.surfaces.dialog.boxShadow,
-            overflow: 'hidden',
-          },
-        ]}
-      >
+      <Animated.View style={[innerStyle, { width: desktopWidth, flex: 1 }]}>
         {body}
       </Animated.View>
     </Animated.View>

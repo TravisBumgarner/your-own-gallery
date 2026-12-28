@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 
 import { apiFetch } from './api';
 
 /**
  * Everything the filter panels list: people, dogs, cameras, lenses, keywords,
  * folders and the days that have photos. The library only changes when new
- * photos are published, so it is fetched once and shared, instead of again
- * each time a panel opens.
+ * photos are published, so one copy is shared between panels, and fetched
+ * again only once it is a few minutes old.
  */
 
 export interface LabelCount {
@@ -27,13 +28,15 @@ export interface Catalog {
   folders: string[];
   /** Days with photos, "YYYY-MM-DD", newest first. */
   dates: string[];
-  dateCounts: Record<string, number>;
   isoValues: number[];
   apertureValues: number[];
   focalLengthValues: number[];
 }
 
+const MAX_AGE_MS = 5 * 60 * 1000;
+
 let cached: Catalog | null = null;
+let loadedAt = 0;
 let inflight: Promise<Catalog> | null = null;
 
 async function getJson(path: string) {
@@ -74,29 +77,35 @@ async function fetchCatalog(): Promise<Catalog> {
     keywordCounts: meta.keywordCounts ?? {},
     folders: meta.folders ?? [],
     dates: meta.dates ?? [],
-    dateCounts: meta.dateCounts ?? {},
     isoValues: finiteNumbers(meta.isoValues),
     apertureValues: finiteNumbers(meta.apertureValues),
     focalLengthValues: finiteNumbers(meta.focalLengthValues),
   };
 }
 
-/** The catalog, fetched on first use and reused after that. */
-export function loadCatalog(): Promise<Catalog> {
-  if (cached) return Promise.resolve(cached);
+/** The catalog: the shared copy, or a new one if that is missing or old. */
+function loadCatalog(): Promise<Catalog> {
+  if (cached && Date.now() - loadedAt < MAX_AGE_MS) {
+    return Promise.resolve(cached);
+  }
   if (!inflight) {
-    inflight = fetchCatalog().then(
+    const request = fetchCatalog().then(
       (catalog) => {
-        cached = catalog;
-        inflight = null;
+        // Cleared while loading (logged out): don't bring it back.
+        if (inflight === request) {
+          cached = catalog;
+          loadedAt = Date.now();
+          inflight = null;
+        }
         return catalog;
       },
       (error) => {
         // Don't cache a failure: the next panel to open tries again.
-        inflight = null;
+        if (inflight === request) inflight = null;
         throw error;
       },
     );
+    inflight = request;
   }
   return inflight;
 }
@@ -122,17 +131,25 @@ export function useCatalogState(): CatalogState {
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` re-runs the load on retry
   useEffect(() => {
     let cancelled = false;
-    setFailed(false);
-    loadCatalog().then(
-      (loaded) => {
-        if (!cancelled) setCatalog(loaded);
-      },
-      () => {
-        if (!cancelled) setFailed(true);
-      },
-    );
+    const load = () => {
+      setFailed(false);
+      loadCatalog().then(
+        (loaded) => {
+          if (!cancelled) setCatalog(loaded);
+        },
+        () => {
+          if (!cancelled) setFailed(true);
+        },
+      );
+    };
+    load();
+    // An installed app can stay open for days; check again on return to it.
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') load();
+    });
     return () => {
       cancelled = true;
+      appState.remove();
     };
   }, [attempt]);
   return {
@@ -140,9 +157,4 @@ export function useCatalogState(): CatalogState {
     status: catalog ? 'ready' : failed ? 'failed' : 'loading',
     retry: () => setAttempt((n) => n + 1),
   };
-}
-
-/** The catalog, or null while it is loading (or if loading failed). */
-export function useCatalog(): Catalog | null {
-  return useCatalogState().catalog;
 }

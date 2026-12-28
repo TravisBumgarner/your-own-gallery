@@ -302,7 +302,7 @@ async function main() {
   const apiKey = config.MODEL_SERVER_API_KEY;
   if (!rawModelHost || !configuredModel) {
     console.error(
-      'MODEL_SERVER_HOST and MODEL_SERVER_MODEL must be set in .cli-cache (see README "Model Server").',
+      'MODEL_SERVER_HOST and MODEL_SERVER_MODEL must be set in .cli-cache — run ./ingest-and-sync to set them.',
     );
     process.exit(1);
   }
@@ -550,7 +550,7 @@ async function main() {
         "  'signal: killed' usually means the model was OOM-killed. Use a smaller",
       );
       console.error(
-        '  MODEL_SERVER_MODEL, or give Docker / the host machine more memory.',
+        '  MODEL_SERVER_MODEL, or a computer with more memory.',
       );
       process.exit(1);
     }
@@ -568,7 +568,7 @@ async function main() {
     } tagged, ${remainingUntagged} untagged).`,
   );
 
-  // Don't exit 0 if anything failed — otherwise the caller (oi) treats a fully
+  // Don't exit 0 if anything failed — otherwise ./ingest-and-sync treats a fully
   // failed run as success and the pipeline keeps going.
   if (failed > 0) {
     console.error(`\n${failed} image(s) failed to tag — exiting non-zero.`);

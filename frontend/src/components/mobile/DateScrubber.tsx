@@ -4,7 +4,6 @@ import {
   type AccessibilityActionEvent,
   type LayoutChangeEvent,
   PanResponder,
-  Platform,
   StyleSheet,
   View,
 } from 'react-native';
@@ -190,7 +189,7 @@ export default function DateScrubber({
   }
 
   const webKeys = {
-    // Web only: react-native-web passes key events through on focusable views.
+    // react-native-web passes key events through on focusable views.
     onKeyDown: (event: { key: string; preventDefault: () => void }) => {
       const amount = { ArrowDown: KEY_STEP, ArrowUp: -KEY_STEP }[event.key];
       if (!amount) return;
@@ -242,7 +241,7 @@ export default function DateScrubber({
         }
         style={[
           styles.handle,
-          Platform.OS === 'web' && styles.handleWeb,
+          styles.handleWeb,
           { top: fraction * usable, backgroundColor: colors.primary },
           stretchStyle,
         ]}

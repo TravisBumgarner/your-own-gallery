@@ -6,7 +6,7 @@ import {
   useState,
 } from 'react';
 
-import { apiFetch } from './api';
+import { apiFetch, setOnUnauthorized } from './api';
 import { clearCatalog } from './catalog';
 
 type AuthState = {
@@ -21,6 +21,15 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  // An expired login: the screens go to the login page once this is false.
+  useEffect(() => {
+    setOnUnauthorized(() => {
+      clearCatalog();
+      setIsAuthenticated(false);
+    });
+    return () => setOnUnauthorized(null);
+  }, []);
 
   useEffect(() => {
     apiFetch('/api/auth/check')

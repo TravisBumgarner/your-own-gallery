@@ -4,7 +4,6 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { apiFetch } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { SERVER_URL_MISSING } from '../lib/serverUrl';
 import { FONT_SIZES, FORM_MAX_WIDTH, SPACING } from '../styles/styleConsts';
 import { useTheme } from '../styles/useTheme';
 
@@ -14,17 +13,10 @@ export default function LoginScreen() {
   const palette = theme.colors;
   const { setAuthenticated } = useAuth();
   const [password, setPassword] = useState('');
-  // A native build made without EXPO_PUBLIC_API_BASE_URL has no server to log
-  // in to. Nothing the user types can fix that, so say so and block sign-in.
-  const [error, setError] = useState(
-    SERVER_URL_MISSING
-      ? 'This app was built without a server address (EXPO_PUBLIC_API_BASE_URL), so it cannot sign in. Rebuild it with the address set.'
-      : '',
-  );
+  const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async () => {
-    if (SERVER_URL_MISSING) return;
     setError('');
     setLoading(true);
     try {
@@ -56,7 +48,7 @@ export default function LoginScreen() {
       color: palette.textPrimary,
     },
   ];
-  const submitDisabled = loading || !password || SERVER_URL_MISSING;
+  const submitDisabled = loading || !password;
 
   return (
     <View

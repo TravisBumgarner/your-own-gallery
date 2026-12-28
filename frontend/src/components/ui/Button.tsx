@@ -1,6 +1,4 @@
-import { MaterialIcons } from '@expo/vector-icons';
 import {
-  ActivityIndicator,
   Pressable,
   type StyleProp,
   StyleSheet,
@@ -10,20 +8,18 @@ import {
 import { SPACING, TOUCH } from '../../styles/styleConsts';
 import { useTheme } from '../../styles/useTheme';
 import { AppText, type TextVariant, type TextWeight } from './AppText';
-import type { IconName } from './IconButton';
 
-type ButtonVariant = 'filled' | 'tonal' | 'outline' | 'text';
+type ButtonVariant = 'filled' | 'outline' | 'text';
 type ButtonSize = 'compact' | 'regular' | 'touch';
 
 const SIZES: Record<
   ButtonSize,
-  { layout: ViewStyle; text: TextVariant; weight: TextWeight; icon: number }
+  { layout: ViewStyle; text: TextVariant; weight: TextWeight }
 > = {
   compact: {
     layout: { paddingHorizontal: SPACING.SMALL, paddingVertical: SPACING.TINY },
     text: 'label',
     weight: 'medium',
-    icon: 14,
   },
   regular: {
     layout: {
@@ -32,13 +28,11 @@ const SIZES: Record<
     },
     text: 'meta',
     weight: 'bold',
-    icon: 16,
   },
   touch: {
     layout: { height: TOUCH.BUTTON, paddingHorizontal: 14 },
     text: 'lead',
     weight: 'bold',
-    icon: 15,
   },
 };
 
@@ -46,16 +40,12 @@ interface ButtonProps {
   label: string;
   onPress: () => void;
   /**
-   * `filled` is the main action, `tonal` a quieter one, `outline` a bordered
-   * choice, and `text` an underlined link-style action (Clear all, Undo).
+   * `filled` is the main action, `outline` a bordered choice, and `text` an underlined link-style action (Clear all, Undo).
    */
   variant?: ButtonVariant;
   size?: ButtonSize;
-  icon?: IconName;
   /** For a pair of choices: shows this one as the picked one. */
   selected?: boolean;
-  disabled?: boolean;
-  busy?: boolean;
   /** Grow to fill the row. */
   stretch?: boolean;
   accessibilityLabel?: string;
@@ -68,10 +58,7 @@ export function Button({
   onPress,
   variant = 'filled',
   size = 'regular',
-  icon,
   selected,
-  disabled = false,
-  busy = false,
   stretch = false,
   accessibilityLabel,
   style,
@@ -87,11 +74,7 @@ export function Button({
       ? {}
       : {
           borderRadius: theme.radius.control,
-          backgroundColor: filled
-            ? colors.primary
-            : variant === 'tonal'
-              ? colors.surfaceElevated
-              : colors.background,
+          backgroundColor: filled ? colors.primary : colors.background,
           ...(variant === 'outline' && {
             borderWidth: 1,
             borderColor: colors.textPrimary,
@@ -101,10 +84,9 @@ export function Button({
   return (
     <Pressable
       onPress={onPress}
-      disabled={disabled || busy}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ disabled, selected, busy }}
+      accessibilityState={{ selected }}
       style={({ pressed }) => [
         styles.button,
         preset.layout,
@@ -112,15 +94,10 @@ export function Button({
         variant === 'text' && size === 'touch' && { height: TOUCH.TARGET },
         surface,
         stretch && styles.stretch,
-        { opacity: disabled ? 0.4 : pressed ? 0.6 : 1 },
+        { opacity: pressed ? 0.6 : 1 },
         style,
       ]}
     >
-      {busy ? (
-        <ActivityIndicator size="small" color={foreground} />
-      ) : icon ? (
-        <MaterialIcons name={icon} size={preset.icon} color={foreground} />
-      ) : null}
       <AppText
         variant={
           variant === 'text' && size === 'touch' ? 'control' : preset.text
@@ -140,7 +117,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: SPACING.TINY,
   },
   stretch: {
     flex: 1,

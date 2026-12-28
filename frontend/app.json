@@ -7,41 +7,12 @@
     "icon": "./assets/images/icon.png",
     "scheme": "yourowngallery",
     "userInterfaceStyle": "automatic",
-    "ios": {
-      "bundleIdentifier": "dev.travisbumgarner.yourowngallery",
-      "supportsTablet": true,
-      "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
-      }
-    },
-    "android": {
-      "package": "dev.travisbumgarner.yourowngallery",
-      "predictiveBackGestureEnabled": false
-    },
     "web": {
       "output": "static",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
-      "expo-router",
-      [
-        "expo-media-library",
-        {
-          "savePhotosPermission": "Allow $(PRODUCT_NAME) to save photos you download from your gallery.",
-          "isAccessMediaLocationEnabled": false
-        }
-      ],
-      [
-        "expo-splash-screen",
-        {
-          "backgroundColor": "#208AEF",
-          "android": {
-            "image": "./assets/images/splash-icon.png",
-            "imageWidth": 76
-          }
-        }
-      ],
-      "expo-sharing"
+      "expo-router"
     ],
     "experiments": {
       "typedRoutes": true,

@@ -1,9 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 import {
-  filtersKnownAtStart,
   initialFilters,
-  loadStoredFilters,
   onFiltersNavigated,
   saveFilters,
 } from './filterPersistence';
@@ -12,16 +10,11 @@ import type { PhotoFilters } from './types';
 
 /**
  * The gallery's current filters and sort: one value, shared by every screen
- * and panel, and saved so it survives a reload (the URL on web, device
- * storage on native). Change it only through setFilters/updateFilters, using
+ * and panel, and kept in the address bar so it survives a reload. Change it only through setFilters/updateFilters, using
  * the rule functions in lib/filters.ts to build the next value.
  */
 
 let current: PhotoFilters = normalizeFilters(initialFilters ?? DEFAULT_FILTERS);
-// False only on native, until the saved filters have been read from storage.
-let ready = filtersKnownAtStart;
-// Set by any change, so filters that finish loading late can't undo it.
-let changed = false;
 const listeners = new Set<() => void>();
 
 const emit = () => {
@@ -54,7 +47,6 @@ export function setFilters(next: PhotoFilters, options: SetOptions = {}): void {
   const normalized = normalizeFilters(next);
   if (sameFilters(normalized, current)) return;
   current = normalized;
-  changed = true;
   saveFilters(current, options.history ?? 'push');
   emit();
 }
@@ -75,31 +67,13 @@ export function resaveFilters(): void {
   saveFilters(current, 'replace');
 }
 
-// Back/Forward on web: take the filters from the address we landed on.
+// Back/Forward: take the filters from the address we landed on.
 onFiltersNavigated((filters) => {
   if (sameFilters(filters, current)) return;
   current = filters;
   emit();
 });
 
-// Native: pick up the filters saved last time the app was open.
-if (!ready) {
-  loadStoredFilters().then((stored) => {
-    if (stored && !changed) current = stored;
-    ready = true;
-    emit();
-  });
-}
-
 export function useFilters(): PhotoFilters {
   return useSyncExternalStore(subscribe, getFilters, () => DEFAULT_FILTERS);
-}
-
-/** False while saved filters are still loading; wait before the first fetch. */
-export function useFiltersReady(): boolean {
-  return useSyncExternalStore(
-    subscribe,
-    () => ready,
-    () => true,
-  );
 }

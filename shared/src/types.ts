@@ -7,7 +7,13 @@ export type PhotoInsert = typeof photos.$inferInsert;
 // API-level type: dates are serialized to strings over JSON
 export type ApiPhoto = Omit<
   Photo,
-  'dateCaptured' | 'createdAt' | 'updatedAt'
+  | 'dateCaptured'
+  | 'createdAt'
+  | 'updatedAt'
+  // Never sent; see photoColumns in the backend.
+  | 'tagsEmbedding'
+  | 'rating'
+  | 'label'
 > & {
   dateCaptured: string | null;
   createdAt: string;
@@ -60,8 +66,6 @@ export interface PhotoFilters {
   maxFocalLength?: number;
   startDate?: string;
   endDate?: string;
-  selectedMonths?: string;
-  selectedDates?: string;
   aspectRatio?: string;
   orientation?: string;
   mediaType?: 'photo' | 'video';
@@ -97,23 +101,10 @@ export interface StatsResponse {
   focalLengthDistribution: { focalLength: number; count: number }[];
   apertureDistribution: { aperture: number; count: number }[];
   isoDistribution: { iso: number; count: number }[];
-  aspectRatioDistribution: { aspectRatio: string; count: number }[];
   shutterSpeedDistribution: { shutterSpeed: string; count: number }[];
-  photosByDayOfWeek: { day: string; count: number }[];
-  photosByHourOfDay: { hour: number; count: number }[];
-  // New stats
-  photosByYear: { year: string; count: number }[];
-  yearOverYear: { month: number; [year: string]: number }[];
-  cameraLensCombinations: { camera: string; lens: string; count: number }[];
   photosByDate: { date: string; count: number }[];
   topDays: { date: string; count: number }[];
   cameraUsageOverTime: { month: string; camera: string; count: number }[];
-  lensUsageOverTime: { month: string; lens: string; count: number }[];
-  focalLengthVsAperture: {
-    focalLength: number;
-    aperture: number;
-    count: number;
-  }[];
 }
 
 /**
@@ -124,13 +115,13 @@ export const UNKNOWN_CAMERA = '__unknown__';
 
 /** The aspect ratios offered as filter options, as width:height. */
 export const ASPECT_RATIO_OPTIONS = [
-  '1:1',
   '3:2',
   '2:3',
   '4:3',
   '3:4',
   '16:9',
   '9:16',
+  '1:1',
 ] as const;
 
 export const ORIENTATION_OPTIONS = ['landscape', 'portrait', 'square'] as const;

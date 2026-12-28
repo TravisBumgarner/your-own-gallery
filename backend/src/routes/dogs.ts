@@ -9,7 +9,7 @@ const db = createDb(config.DATABASE_URL);
 export const router = Router();
 
 // GET /api/dogs/labels — distinct labels in use with dog counts, for the
-// Dogs filter sidebar. If two clusters share a label (after labeling or
+// Dogs filter. If two clusters share a label (after labeling or
 // merging in offline-processing), counts are summed.
 //
 // The serving app is read-only: dog detection, clustering, and the labeling /

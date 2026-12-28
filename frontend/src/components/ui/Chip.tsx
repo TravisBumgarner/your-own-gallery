@@ -24,7 +24,7 @@ interface ChipProps {
   onRemove?: () => void;
   icon?: IconName;
   disabled?: boolean;
-  /** `touch` is 44px tall for phones; `compact` is the desktop sidebar size. */
+  /** `touch` is for the filter screens; `compact` is smaller. */
   size?: 'compact' | 'touch';
   accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;

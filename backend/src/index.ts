@@ -126,8 +126,8 @@ app.use(requireAuth);
 
 // Serve static files (protected) with immutable caching.
 // CORP override: helmet's default `same-origin` blocks embedding from other origins
-// (e.g. the frontend dev server on a different port). These are public media URLs,
-// so `cross-origin` is appropriate.
+// (e.g. the frontend dev server on a different port). A login is
+// still needed to load them.
 const staticCacheOptions = { maxAge: '1y', immutable: true };
 const allowCrossOriginEmbed = (
   _req: express.Request,
@@ -141,9 +141,7 @@ const allowCrossOriginEmbed = (
 // Media. The frontend always loads `${api}/images/<file>` and
 // `${api}/thumbnails/<file>`; with R2 those send it on to a temporary link,
 // otherwise they're served from the file:// storage dir.
-const mediaRoot = config.STORAGE_URL?.startsWith('file://')
-  ? config.STORAGE_URL.slice('file://'.length)
-  : path.join(__dirname, '../public'); // legacy local layout
+const mediaRoot = config.STORAGE_URL.slice('file://'.length);
 
 for (const dir of ['images', 'thumbnails']) {
   if (r2) {

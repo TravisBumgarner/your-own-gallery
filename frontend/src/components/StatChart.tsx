@@ -60,7 +60,7 @@ const percent = (part: number, whole: number) => {
   return value > 0 && value < 1 ? '<1%' : `${Math.round(value)}%`;
 };
 
-export function StatCard({
+function StatCard({
   title,
   children,
   style,
